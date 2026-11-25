@@ -1,0 +1,188 @@
+"""Scheduling adapters for delivering approved drafts."""
+
+import json
+from abc import ABC, abstractmethod
+from datetime import datetime
+from pathlib import Path
+from typing import List, Optional, Dict, Any
+
+from .models import DraftItem, ScheduleRecord
+from .queue import EditorialQueue
+
+
+class SchedulingAdapter(ABC):
+    """Abstract base class for scheduling adapters."""
+
+    @abstractmethod
+    def schedule(self, draft: DraftItem, scheduled_for: str) -> ScheduleRecord:
+        """Schedule a draft for delivery."""
+        pass
+
+    @abstractmethod
+    def mark_delivered(self, schedule_id: str, receipt: Optional[str] = None) -> ScheduleRecord:
+        """Mark a scheduled item as delivered."""
+        pass
+
+    @abstractmethod
+    def mark_failed(self, schedule_id: str, error: str) -> ScheduleRecord:
+        """Mark a scheduled item as failed."""
+        pass
+
+    @abstractmethod
+    def deliver_due(self, as_of: Optional[str] = None) -> List[ScheduleRecord]:
+        """Deliver all due schedules."""
+        pass
+
+    @abstractmethod
+    def list_schedules(self, channel: Optional[str] = None, status: Optional[str] = None) -> List[ScheduleRecord]:
+        """List schedules with optional filters."""
+        pass
+
+
+class LocalSchedulingAdapter(SchedulingAdapter):
+    """Local JSON-backed scheduling adapter."""
+
+    def __init__(self, workspace_path: Optional[str] = None):
+        self.workspace_path = Path(workspace_path or ".plumbstudio/schedules.json")
+        self.workspace_path.parent.mkdir(parents=True, exist_ok=True)
+        self.schedules: Dict[str, ScheduleRecord] = {}
+        self.load()
+
+    def _validate_draft_approved(self, draft: DraftItem) -> None:
+        """Validate that a draft is approved and the latest revision is the approved revision."""
+        if draft.status != "approved":
+            raise ValueError(f"Draft {draft.draft_id} is not approved (status: {draft.status})")
+
+        if draft.approved_revision is None:
+            raise ValueError(f"Draft {draft.draft_id} has no approved revision")
+
+        latest_revision = draft.latest_revision
+        if latest_revision is None:
+            raise ValueError(f"Draft {draft.draft_id} has no revisions")
+
+        if latest_revision.version != draft.approved_revision:
+            raise ValueError(
+                f"Draft {draft.draft_id} latest revision ({latest_revision.version}) "
+                f"does not match approved revision ({draft.approved_revision})"
+            )
+
+    def schedule(self, draft: DraftItem, scheduled_for: str) -> ScheduleRecord:
+        """
+        Schedule an approved draft for delivery.
+
+        Args:
+            draft: The approved draft to schedule.
+            scheduled_for: ISO-8601 datetime string for when to deliver.
+
+        Returns:
+            The created ScheduleRecord.
+
+        Raises:
+            ValueError: If draft is not approved or latest revision doesn't match approved.
+        """
+        self._validate_draft_approved(draft)
+
+        latest_revision = draft.latest_revision
+        if latest_revision is None:
+            raise ValueError(f"Draft {draft.draft_id} has no revisions")
+
+        schedule = ScheduleRecord(
+            draft_id=draft.draft_id,
+            channel=draft.channel,
+            revision=draft.approved_revision,
+            scheduled_for=scheduled_for,
+            adapter="local",
+            status="scheduled",
+        )
+
+        self.schedules[schedule.schedule_id] = schedule
+        draft.status = "scheduled"
+        self.save()
+        return schedule
+
+    def mark_delivered(self, schedule_id: str, receipt: Optional[str] = None) -> ScheduleRecord:
+        """Mark a scheduled item as delivered."""
+        schedule = self.schedules.get(schedule_id)
+        if not schedule:
+            raise ValueError(f"Schedule {schedule_id} not found")
+
+        schedule.status = "delivered"
+        schedule.delivered_at = datetime.utcnow().isoformat() + "Z"
+        schedule.receipt = receipt
+        self.save()
+        return schedule
+
+    def mark_failed(self, schedule_id: str, error: str) -> ScheduleRecord:
+        """Mark a scheduled item as failed."""
+        schedule = self.schedules.get(schedule_id)
+        if not schedule:
+            raise ValueError(f"Schedule {schedule_id} not found")
+
+        schedule.status = "failed"
+        schedule.error = error
+        self.save()
+        return schedule
+
+    def deliver_due(self, as_of: Optional[str] = None) -> List[ScheduleRecord]:
+        """
+        Deliver all schedules that are due.
+
+        Args:
+            as_of: ISO-8601 datetime string. Defaults to now.
+
+        Returns:
+            List of schedules that were delivered.
+        """
+        if as_of is None:
+            as_of = datetime.utcnow().isoformat() + "Z"
+
+        as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        delivered = []
+
+        for schedule in self.schedules.values():
+            if schedule.status != "scheduled":
+                continue
+
+            scheduled_for_dt = datetime.fromisoformat(schedule.scheduled_for.replace("Z", "+00:00"))
+            if scheduled_for_dt <= as_of_dt:
+                # Mark as delivered
+                schedule.status = "delivered"
+                schedule.delivered_at = datetime.utcnow().isoformat() + "Z"
+                schedule.receipt = f"delivered_at_{schedule.delivered_at}"
+                delivered.append(schedule)
+
+        if delivered:
+            self.save()
+
+        return delivered
+
+    def list_schedules(self, channel: Optional[str] = None, status: Optional[str] = None) -> List[ScheduleRecord]:
+        """List schedules with optional filters."""
+        result = list(self.schedules.values())
+        if channel:
+            result = [s for s in result if s.channel == channel]
+        if status:
+            result = [s for s in result if s.status == status]
+        return result
+
+    def save(self) -> None:
+        """Save schedules to workspace file."""
+        data = {
+            "schedules": {sid: schedule.to_dict() for sid, schedule in self.schedules.items()}
+        }
+        with open(self.workspace_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+
+    def load(self) -> None:
+        """Load schedules from workspace file."""
+        if not self.workspace_path.exists():
+            self.schedules = {}
+            return
+
+        with open(self.workspace_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        self.schedules = {
+            sid: ScheduleRecord.from_dict(schedule_data)
+            for sid, schedule_data in data.get("schedules", {}).items()
+        }

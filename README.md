@@ -36,12 +36,70 @@ Edit the audience or benefit and rerun the brief. The two templates use those fi
 
 [Edit the sample input](demo/fixture.json) · [Inspect the demo source](demo/run.py)
 
+## MVP Usage
+
+### Install
+
+```sh
+pip install -e .
+```
+
+This installs the `plumbstudio` console script.
+
+### Commands
+
+```sh
+# Generate drafts from a brief (and optional brand guidelines)
+plumbstudio generate demo/fixture.json [--brand brand.json] [--channels Email Social LinkedIn Blog]
+
+# List drafts in the editorial queue
+plumbstudio queue [--status awaiting_review|approved|...] [--channel Email|Social|...]
+
+# Inspect a draft with full revision history and guideline checks
+plumbstudio inspect <draft_id>
+
+# Create a new revision (resets status to awaiting_review, clears approval)
+plumbstudio revise <draft_id> --body "New copy" --author "copywriter" [--subject "Subject"] [--note "..."]
+
+# Request changes on a draft
+plumbstudio request-changes <draft_id> --reviewer "reviewer" --note "Please fix..."
+
+# Approve a draft (records approved revision, sets status=approved)
+plumbstudio approve <draft_id> --reviewer "reviewer" [--note "LGTM"]
+
+# Schedule an approved draft (only approved drafts with latest=approved revision)
+plumbstudio schedule <draft_id> --at "2026-12-01T10:00:00Z"
+
+# Deliver due schedules or a specific schedule
+plumbstudio deliver [<schedule_id>] [--all-due] [--as-of "2026-12-01T12:00:00Z"]
+
+# List schedules
+plumbstudio schedules [--status scheduled|delivered|failed] [--channel Email|Social|...]
+```
+
+### Workspace
+
+All state is stored in a local JSON workspace (default `.plumbstudio/workspace.json` for drafts, `.plumbstudio/schedules.json` for schedules). Override with `--workspace /path/to/workspace.json`.
+
+### Testing
+
+```sh
+# Run demo (must match README output exactly)
+python demo/run.py
+
+# Run all tests with unittest
+python -m unittest discover -s tests -v
+
+# Run all tests with pytest
+python -m pytest -v
+```
+
 ## Roadmap
 
-The repository currently contains the standalone preview. Planned milestones follow in implementation order.
+The standalone preview remains intact, and the core MVP milestones below are now implemented.
 
-- [ ] **Brief and brand inputs** — Import product facts, audience notes and editorial guidelines.
-- [ ] **Editorial workspace** — Track revisions and capture approval for each channel.
-- [ ] **Scheduling adapters** — Schedule approved revisions and record delivery status.
+- [x] **Brief and brand inputs** — Import product facts, audience notes and editorial guidelines.
+- [x] **Editorial workspace** — Track revisions and capture approval for each channel.
+- [x] **Scheduling adapters** — Schedule approved revisions and record delivery status.
 
 Built by [Plumbnote](https://plumbnote.com).
