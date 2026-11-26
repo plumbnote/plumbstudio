@@ -38,11 +38,12 @@ Edit the audience or benefit and rerun the brief. The two templates use those fi
 
 ## Native Desktop App (v1.0.0)
 
-PlumbStudio 1.0.0 ships as a native Qt 6 desktop application (`PySide6-Essentials`) with dark/light themes, sidebar navigation, and native file dialogs:
+PlumbStudio 1.0.0 ships as a native Qt 6 desktop application (`PySide6-Essentials`) with dark/light themes, High-DPI scaling, keyboard navigation, accessible labels, and native file dialogs:
 
-1. **Brief & Brand Workspace** — Visual product brief editor and brand voice/guidelines manager with JSON import/export, channel selection (`Email`, `Social`, `LinkedIn`, `Blog`), and optional AI-assisted draft generation reading `~/.plumbnote/providers.json` (PlumbCenter provider contract) with automatic local template fallback.
-2. **Multi-Channel Draft Composer & Editorial Queue** — Side-by-side channel drafts, inline revision editing, unified diff viewer across revisions, live guideline compliance checklist, and one-click **Approve** / **Request Changes** actions.
-3. **Schedule & Delivery Board** — Calendar and schedule table for approved drafts, due-delivery runner, delivery status history, and CSV/JSON export.
+1. **Brief & Brand Workspace (`Ctrl+1`)** — Visual product brief editor and brand voice/guidelines manager with JSON import/export, channel selection (`Email`, `Social`, `LinkedIn`, `Blog`), and optional AI-assisted draft generation (`Ctrl+Return`) with automatic local template fallback.
+2. **Multi-Channel Draft Composer & Editorial Queue (`Ctrl+2`)** — Side-by-side channel drafts, inline revision editing, unified diff viewer across revisions, live guideline compliance checklist, and one-click **Approve** / **Request Changes** actions.
+3. **Schedule & Delivery Board (`Ctrl+3`)** — Calendar and schedule table for approved drafts, due-delivery runner, delivery status history, and CSV/JSON export.
+4. **Settings & Providers (`Ctrl+4`)** — Live `~/.plumbnote/providers.json` monitor (auto-reloads via `QFileSystemWatcher`), provider status table (zero raw secret exposure), preferred provider & AI default controls, and Dark/Light theme switcher (`Ctrl+T`).
 
 ### Install & Launch
 
@@ -58,17 +59,25 @@ plumbstudio gui
 python -m plumbstudio.ui.app
 ```
 
-### AI Providers (PlumbCenter Contract)
+To open a specific workspace file on launch:
 
-When AI-assisted generation is enabled, PlumbStudio reads `~/.plumbnote/providers.json` (supporting OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Z.ai, Ollama, and Kilo) and resolves secrets via OS keyring, Windows DPAPI, or environment variables. If no provider is configured or offline, PlumbStudio falls back cleanly to deterministic local templates.
-
-### Windows Standalone Build
-
-```powershell
-.\build.ps1 -Clean
+```sh
+plumbstudio-gui --workspace path/to/workspace.json
 ```
 
-Produces `dist\PlumbStudio\PlumbStudio.exe` via PyInstaller.
+### AI Providers (PlumbCenter Contract)
+
+When AI-assisted generation is enabled, PlumbStudio reads `~/.plumbnote/providers.json` (supporting OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Z.ai, Ollama, and Kilo) and resolves secrets via OS keyring, Windows DPAPI, or environment variables. API keys are never logged or displayed in the UI. If no provider is configured, a key is missing, or the network is unavailable, PlumbStudio falls back cleanly to deterministic local templates.
+
+### Windows Standalone Executable
+
+Build and automatically smoke-test the standalone Windows one-dir native desktop executable (`dist\PlumbStudio\PlumbStudio.exe`) with embedded multi-size icon and version metadata:
+
+```powershell
+.\packaging\build.ps1 -Clean
+```
+
+Pass `-SkipSmokeTest` to skip the post-build offscreen `--smoke-test` check.
 
 ## CLI Usage
 
@@ -95,7 +104,7 @@ plumbstudio deliver [<schedule_id>] [--all-due] [--as-of "2026-12-01T12:00:00Z"]
 plumbstudio schedules [--status scheduled|delivered|failed] [--channel Email|Social|...]
 ```
 
-All state is stored locally in `.plumbstudio/` (override with `--workspace /path/to/workspace.json`).
+All workspace state is stored locally in `.plumbstudio/` (override with `--workspace path/to/workspace.json`).
 
 ## Testing
 
@@ -103,7 +112,7 @@ All state is stored locally in `.plumbstudio/` (override with `--workspace /path
 # Verify standalone demo
 python demo/run.py
 
-# Run core + headless Qt 6 desktop tests
+# Run core + headless Qt 6 desktop + packaging tests
 QT_QPA_PLATFORM=offscreen python -m pytest -v
 ```
 
@@ -114,12 +123,19 @@ $env:QT_QPA_PLATFORM = "offscreen"
 python -m pytest -v
 ```
 
+## Release Documentation
+
+- [Release Checklist (1.0.0)](docs/RELEASE_CHECKLIST.md)
+- [Changelog](CHANGELOG.md)
+- [MIT License](LICENSE)
+
 ## Roadmap
 
 The standalone preview remains intact, and all 1.0.0 milestones are implemented:
 
-- [x] **Brief and brand inputs** — Visual editor, brand guidelines manager, and PlumbCenter AI provider integration with local fallback.
+- [x] **Brief and brand inputs** — Visual editor, brand guidelines manager, and live PlumbCenter AI provider sync with local fallback.
 - [x] **Editorial workspace** — Side-by-side multi-channel composer, revision diffs, guideline checklist, and per-channel approval.
 - [x] **Scheduling adapters** — Calendar & delivery board, due-delivery runner, and CSV/JSON delivery history export.
+- [x] **Desktop packaging & release readiness** — Windows PyInstaller one-dir `.exe` build, multi-size icon, version info, automated smoke test, and cross-platform CI.
 
 Licensed under the [MIT License](LICENSE). Built by [Plumbnote](https://plumbnote.com).
