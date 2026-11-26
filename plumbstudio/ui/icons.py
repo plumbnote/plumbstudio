@@ -36,6 +36,11 @@ def _draw(name: str, color: str) -> QPixmap:
             painter.drawLine(QPointF(x, 8), QPointF(x, 19))
         painter.drawLine(QPointF(23, 40), QPointF(29, 46))
         painter.drawLine(QPointF(29, 46), QPointF(42, 35))
+    elif name == "settings":
+        # Three horizontal slider tracks with knobs
+        for y, knob_x in ((18, 26), (32, 42), (46, 22)):
+            painter.drawLine(QPointF(12, y), QPointF(52, y))
+            painter.drawEllipse(QPointF(knob_x, y), 4, 4)
     painter.end()
     return pixmap
 

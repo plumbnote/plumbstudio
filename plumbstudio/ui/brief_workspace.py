@@ -61,12 +61,16 @@ class BriefWorkspaceWidget(QWidget):
 
         self.product_input = QLineEdit()
         self.product_input.setObjectName("briefProduct")
+        self.product_input.setAccessibleName("Product name")
         self.audience_input = QLineEdit()
         self.audience_input.setObjectName("briefAudience")
+        self.audience_input.setAccessibleName("Target audience")
         self.benefit_input = QLineEdit()
         self.benefit_input.setObjectName("briefBenefit")
+        self.benefit_input.setAccessibleName("Key product benefit")
         self.cta_input = QLineEdit()
         self.cta_input.setObjectName("briefCta")
+        self.cta_input.setAccessibleName("Call to action")
         self.product_facts_input = QPlainTextEdit()
         self.product_facts_input.setPlaceholderText("One fact per line")
         self.audience_notes_input = QPlainTextEdit()
@@ -123,11 +127,14 @@ class BriefWorkspaceWidget(QWidget):
 
         self.ai_toggle = QCheckBox("Use AI generation")
         self.ai_toggle.setObjectName("briefAiToggle")
+        self.ai_toggle.setAccessibleName("Use AI-assisted draft generation")
         self.provider_combo = QComboBox()
         self.provider_combo.setObjectName("briefProviderCombo")
+        self.provider_combo.setAccessibleName("AI provider selection")
         self.provider_combo.setMinimumWidth(260)
         self.refresh_providers_btn = QPushButton("Reload providers")
         self.refresh_providers_btn.setObjectName("secondaryButton")
+        self.refresh_providers_btn.setAccessibleName("Reload PlumbCenter providers")
         self.provider_hint = QLabel()
         self.provider_hint.setObjectName("mutedLabel")
         self.provider_hint.setWordWrap(True)
@@ -147,6 +154,7 @@ class BriefWorkspaceWidget(QWidget):
         self.save_btn.setObjectName("secondaryButton")
         self.generate_btn = QPushButton("Generate Drafts")
         self.generate_btn.setObjectName("briefGenerateBtn")
+        self.generate_btn.setAccessibleName("Generate channel drafts")
         self.generate_btn.setShortcut("Ctrl+Return")
 
         self.load_btn.clicked.connect(self._load_json_dialog)
@@ -329,6 +337,14 @@ class BriefWorkspaceWidget(QWidget):
                 self.save_to_path(path)
             except OSError as exc:
                 QMessageBox.warning(self, "Save failed", str(exc))
+
+    def select_provider(self, name: str) -> bool:
+        """Select a configured PlumbCenter provider by name if available."""
+        idx = self.provider_combo.findData(name)
+        if idx >= 0:
+            self.provider_combo.setCurrentIndex(idx)
+            return True
+        return False
 
     # -- generation --------------------------------------------------------
 
