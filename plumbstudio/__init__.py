@@ -22,6 +22,12 @@ from .exporter import (
 )
 from .providers import ProviderConfig, load_providers, list_providers, get_provider, generate_channel_copy_ai
 from .settings_sync import default_settings_path, load_shared_settings, load_shared_theme, save_shared_theme
+from .templates import (
+    STARTER_TEMPLATES,
+    get_starter_template,
+    list_starter_templates,
+    populate_sample_workspace,
+)
 from .cli import main
 
 __version__ = "1.0.0"

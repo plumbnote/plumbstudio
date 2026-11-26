@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QByteArray, QSettings, QSize, Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -29,6 +29,7 @@ from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
 from plumbstudio.queue import EditorialQueue, DEFAULT_WORKSPACE
 from plumbstudio.scheduler import LocalSchedulingAdapter
 from plumbstudio.settings_sync import default_settings_path, load_shared_theme, save_shared_theme
+from plumbstudio.templates import populate_sample_workspace
 from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
 from plumbstudio.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from plumbstudio.ui.draft_composer import DraftComposerWidget
@@ -88,12 +89,15 @@ class PlumbStudioMainWindow(QMainWindow):
         self.setWindowIcon(app_icon())
         self.resize(1280, 820)
 
+        self.undo_stack = QUndoStack(self)
         self.stack = QStackedWidget()
         self.stack.setAccessibleName("Workspace content views")
         self.brief_view = BriefWorkspaceWidget(
-            self._queue, providers_path=providers_path
+            self._queue, providers_path=providers_path, undo_stack=self.undo_stack
         )
-        self.draft_view = DraftComposerWidget(self._queue, theme_mode=self._theme_mode)
+        self.draft_view = DraftComposerWidget(
+            self._queue, theme_mode=self._theme_mode, undo_stack=self.undo_stack
+        )
         self.schedule_view = ScheduleBoardWidget(self._queue, self._scheduler)
         self.schedule_view.set_theme_mode(self._theme_mode)
         self.settings_view = SettingsWidget(
@@ -162,8 +166,15 @@ class PlumbStudioMainWindow(QMainWindow):
 
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.brief_view.drafts_generated.connect(self._on_drafts_generated)
+        self.brief_view.sample_workspace_requested.connect(self.load_sample_workspace)
         self.schedule_view.status_message.connect(self._show_message)
         self.draft_view.draft_updated.connect(self._on_draft_updated)
+        self.draft_view.load_sample_requested.connect(
+            lambda: self.load_sample_workspace()
+        )
+        self.draft_view.go_to_brief_requested.connect(
+            lambda: self.nav_list.setCurrentRow(0)
+        )
         self.schedule_view.schedules_changed.connect(self._on_schedules_changed)
         self.settings_view.providers_reloaded.connect(self._on_providers_reloaded)
         self.settings_view.ai_default_changed.connect(self.brief_view.ai_toggle.setChecked)
@@ -182,6 +193,7 @@ class PlumbStudioMainWindow(QMainWindow):
         for text, shortcut, slot in (
             ("New workspace…", QKeySequence.New, self._new_workspace),
             ("Open workspace…", QKeySequence.Open, self._pick_workspace),
+            ("Load sample workspace", QKeySequence("Ctrl+Shift+S"), self.load_sample_workspace),
             ("Reload from disk", QKeySequence(Qt.Key_F5), self._reload_workspace),
             ("Export campaign as Markdown…", QKeySequence("Ctrl+Shift+M"), self._export_campaign_markdown_dialog),
             ("Export campaign as HTML…", QKeySequence("Ctrl+Shift+H"), self._export_campaign_html_dialog),
@@ -191,6 +203,19 @@ class PlumbStudioMainWindow(QMainWindow):
             action.setShortcut(shortcut)
             action.triggered.connect(lambda _checked=False, fn=slot: fn())
             file_menu.addAction(action)
+
+        edit_menu = self.menuBar().addMenu("&Edit")
+        self.undo_action = QAction("Undo", self)
+        self.undo_action.setObjectName("undoAction")
+        self.undo_action.setShortcut(QKeySequence.Undo)
+        self.undo_action.triggered.connect(lambda _checked=False: self.undo())
+        edit_menu.addAction(self.undo_action)
+
+        self.redo_action = QAction("Redo", self)
+        self.redo_action.setObjectName("redoAction")
+        self.redo_action.setShortcuts([QKeySequence.Redo, QKeySequence("Ctrl+Y")])
+        self.redo_action.triggered.connect(lambda _checked=False: self.redo())
+        edit_menu.addAction(self.redo_action)
 
         view_menu = self.menuBar().addMenu("&View")
         palette_action = QAction("Command Palette…", self)
@@ -371,6 +396,27 @@ class PlumbStudioMainWindow(QMainWindow):
                 "Ctrl+Shift+H",
             ),
             PaletteCommand(
+                "workspace.sample",
+                "Load Sample Workspace",
+                "Seed starter brief, channel drafts, approval, and sample schedule",
+                self.load_sample_workspace,
+                "Ctrl+Shift+S",
+            ),
+            PaletteCommand(
+                "edit.undo",
+                "Undo",
+                "Undo the last brief or draft edit",
+                self.undo,
+                "Ctrl+Z",
+            ),
+            PaletteCommand(
+                "edit.redo",
+                "Redo",
+                "Redo the previously undone edit",
+                self.redo,
+                "Ctrl+Y",
+            ),
+            PaletteCommand(
                 "workspace.open",
                 "Open Workspace…",
                 "Switch to another local PlumbStudio workspace.json",
@@ -385,6 +431,45 @@ class PlumbStudioMainWindow(QMainWindow):
                 "F5",
             ),
         ]
+
+    def undo(self) -> bool:
+        """Undo the last snapshot on the shared QUndoStack (or focused text editor)."""
+        if self.undo_stack.canUndo():
+            self.undo_stack.undo()
+            self._show_message("Undid last edit.")
+            return True
+        focus = QApplication.focusWidget()
+        if focus is not None and hasattr(focus, "undo"):
+            focus.undo()
+            return True
+        return False
+
+    def redo(self) -> bool:
+        """Redo the last undone snapshot on the shared QUndoStack (or focused text editor)."""
+        if self.undo_stack.canRedo():
+            self.undo_stack.redo()
+            self._show_message("Redid edit.")
+            return True
+        focus = QApplication.focusWidget()
+        if focus is not None and hasattr(focus, "redo"):
+            focus.redo()
+            return True
+        return False
+
+    def load_sample_workspace(self, template_id: str = "field-notes-demo") -> int:
+        """Populate the active workspace with starter brief, drafts, approval, and schedule."""
+        brief, draft_count, sched_count = populate_sample_workspace(
+            self._queue, self._scheduler, template_id=template_id
+        )
+        self.brief_view.load_from_dict(brief.to_dict())
+        self.draft_view.refresh_channel_filter()
+        self.draft_view.refresh_queue_list()
+        self.schedule_view.refresh()
+        self.nav_list.setCurrentRow(1)
+        self._show_message(
+            f"Loaded sample workspace ({draft_count} drafts, {sched_count} schedule)."
+        )
+        return draft_count
 
     def create_command_palette(self) -> CommandPaletteDialog:
         return CommandPaletteDialog(self.build_palette_commands(), parent=self)
