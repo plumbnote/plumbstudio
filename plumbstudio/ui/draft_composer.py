@@ -193,12 +193,15 @@ class DraftComposerWidget(QWidget):
         compliance_layout.addWidget(self.compliance_title)
         compliance_layout.addWidget(self.compliance_list)
         review_split = QSplitter(Qt.Vertical)
+        review_split.setObjectName("draftReviewSplitter")
         review_split.addWidget(rev_box)
         review_split.addWidget(compliance_box)
         review_split.setStretchFactor(0, 3)
         review_split.setStretchFactor(1, 2)
+        self.review_splitter = review_split
 
         split = QSplitter(Qt.Horizontal)
+        split.setObjectName("draftMainSplitter")
         split.addWidget(queue_panel)
         split.addWidget(self.tabs)
         split.addWidget(review_split)
@@ -206,6 +209,7 @@ class DraftComposerWidget(QWidget):
         split.setSizes([260, 440, 360])
         split.setStretchFactor(1, 2)
         split.setStretchFactor(2, 1)
+        self.main_splitter = split
 
         layout = QVBoxLayout(self)
         layout.addWidget(split)

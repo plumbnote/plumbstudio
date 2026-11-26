@@ -14,7 +14,14 @@ from .generator import generate_drafts, run_guideline_checks, DEFAULT_CHANNELS
 from .queue import EditorialQueue
 from .scheduler import SchedulingAdapter, LocalSchedulingAdapter
 from .brief_store import BriefStore
+from .exporter import (
+    export_campaign_html,
+    export_campaign_markdown,
+    write_campaign_html,
+    write_campaign_markdown,
+)
 from .providers import ProviderConfig, load_providers, list_providers, get_provider, generate_channel_copy_ai
+from .settings_sync import default_settings_path, load_shared_settings, load_shared_theme, save_shared_theme
 from .cli import main
 
 __version__ = "1.0.0"
