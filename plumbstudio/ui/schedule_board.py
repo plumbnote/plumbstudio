@@ -87,10 +87,16 @@ class ScheduleBoardWidget(QWidget):
         )
         self.mark_delivered_btn = QPushButton("Mark Delivered")
         self.mark_delivered_btn.setObjectName("secondaryButton")
+        self.reschedule_btn = QPushButton("Reschedule Selected")
+        self.reschedule_btn.setObjectName("scheduleRescheduleBtn")
+        self.reschedule_btn.setAccessibleName("Reschedule selected campaign delivery")
         self.export_json_btn = QPushButton("Export JSON…")
         self.export_json_btn.setObjectName("secondaryButton")
         self.export_csv_btn = QPushButton("Export CSV…")
         self.export_csv_btn.setObjectName("secondaryButton")
+        self.export_ics_btn = QPushButton("Export .ics…")
+        self.export_ics_btn.setObjectName("scheduleExportIcsBtn")
+        self.export_ics_btn.setAccessibleName("Export campaign calendar as iCalendar (.ics)")
 
         self.calendar = QCalendarWidget()
         self.calendar.setObjectName("scheduleCalendar")
@@ -142,7 +148,9 @@ class ScheduleBoardWidget(QWidget):
         action_row = QHBoxLayout()
         action_row.addWidget(self.run_due_btn)
         action_row.addWidget(self.mark_delivered_btn)
+        action_row.addWidget(self.reschedule_btn)
         action_row.addStretch()
+        action_row.addWidget(self.export_ics_btn)
         action_row.addWidget(self.export_json_btn)
         action_row.addWidget(self.export_csv_btn)
 
@@ -154,6 +162,8 @@ class ScheduleBoardWidget(QWidget):
         self.schedule_btn.clicked.connect(self._schedule_selected)
         self.run_due_btn.clicked.connect(self._run_due)
         self.mark_delivered_btn.clicked.connect(self._mark_delivered)
+        self.reschedule_btn.clicked.connect(lambda _checked=False: self.reschedule_selected())
+        self.export_ics_btn.clicked.connect(self._export_ics_dialog)
         self.export_json_btn.clicked.connect(self._export_json_dialog)
         self.export_csv_btn.clicked.connect(self._export_csv_dialog)
         self.calendar.clicked.connect(self.filter_by_day)
@@ -381,6 +391,28 @@ class ScheduleBoardWidget(QWidget):
         self.schedules_changed.emit()
         self.status_message.emit(f"Marked {record.schedule_id} delivered.")
 
+    def reschedule_selected(self, when: Optional[str] = None) -> Optional[str]:
+        """Reschedule the currently selected schedule row to ``when`` (or picker UTC time)."""
+        schedule_id = self._selected_schedule_id()
+        if not schedule_id:
+            self.status_message.emit("Select a schedule row to reschedule.")
+            return None
+        new_when = when or self.scheduled_for_iso()
+        try:
+            record = self._scheduler.reschedule(schedule_id, new_when)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Reschedule failed", str(exc))
+            return None
+        self.refresh()
+        self.schedules_changed.emit()
+        self.status_message.emit(
+            f"Rescheduled {record.schedule_id} to {record.scheduled_for}."
+        )
+        return record.schedule_id
+
+    def export_ics(self, path: str | Path) -> None:
+        self._scheduler.export_ics(path)
+
     def export_json(self, path: str | Path) -> None:
         self._scheduler.export_json(path)
 
@@ -404,6 +436,9 @@ class ScheduleBoardWidget(QWidget):
             QMessageBox.warning(self, "Export failed", str(exc))
             return
         self.status_message.emit(f"Exported delivery history to {path}")
+
+    def _export_ics_dialog(self) -> None:
+        self._export_dialog("ics", self.export_ics)
 
     def _export_json_dialog(self) -> None:
         self._export_dialog("json", self.export_json)

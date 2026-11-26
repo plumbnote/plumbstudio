@@ -3,7 +3,7 @@
 import csv
 import json
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Union
 
@@ -166,6 +166,29 @@ class LocalSchedulingAdapter(SchedulingAdapter):
             result = [s for s in result if s.status == status]
         return result
 
+    def reschedule(self, schedule_id: str, new_scheduled_for: str) -> ScheduleRecord:
+        """Reschedule an undelivered schedule to a new ISO-8601 UTC datetime."""
+        schedule = self.schedules.get(schedule_id)
+        if not schedule:
+            raise ValueError(f"Schedule {schedule_id} not found")
+        if schedule.status == "delivered":
+            raise ValueError(f"Schedule {schedule_id} is already delivered and cannot be rescheduled")
+
+        # Validate ISO-8601 format
+        datetime.fromisoformat(new_scheduled_for.replace("Z", "+00:00"))
+        schedule.scheduled_for = new_scheduled_for
+        schedule.status = "scheduled"
+        schedule.error = None
+        self.save()
+        return schedule
+
+    def export_ics(self, path: str | Path) -> Path:
+        """Export schedules as an RFC 5545 iCalendar (.ics) file."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(format_schedules_ics(self.list_schedules()), encoding="utf-8")
+        return target
+
     def export_csv(self, path: str | Path) -> Path:
         """Export schedule and delivery history to a CSV file."""
         target = Path(path)
@@ -219,3 +242,46 @@ class LocalSchedulingAdapter(SchedulingAdapter):
             sid: ScheduleRecord.from_dict(schedule_data)
             for sid, schedule_data in data.get("schedules", {}).items()
         }
+
+
+def _ics_escape(value: str) -> str:
+    return (
+        value.replace("\\", "\\\\")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+        .replace("\n", "\\n")
+    )
+
+
+def format_schedules_ics(schedules: List[ScheduleRecord]) -> str:
+    """Format ScheduleRecord items as an RFC 5545 iCalendar string."""
+    now_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Plumbnote//PlumbStudio//EN",
+        "CALSCALE:GREGORIAN",
+    ]
+    for rec in schedules:
+        try:
+            start_dt = datetime.fromisoformat(rec.scheduled_for.replace("Z", "+00:00")).astimezone(timezone.utc)
+        except ValueError:
+            start_dt = datetime.now(timezone.utc)
+        end_dt = start_dt + timedelta(minutes=30)
+        summary = _ics_escape(f"[PlumbStudio] {rec.channel} — Draft {rec.draft_id} (v{rec.revision})")
+        desc = _ics_escape(f"Status: {rec.status} | Adapter: {rec.adapter} | Schedule ID: {rec.schedule_id}")
+        lines.extend(
+            [
+                "BEGIN:VEVENT",
+                f"UID:{rec.schedule_id}@plumbstudio.plumbnote.com",
+                f"DTSTAMP:{now_stamp}",
+                f"DTSTART:{start_dt.strftime('%Y%m%dT%H%M%SZ')}",
+                f"DTEND:{end_dt.strftime('%Y%m%dT%H%M%SZ')}",
+                f"SUMMARY:{summary}",
+                f"DESCRIPTION:{desc}",
+                f"STATUS:{'CONFIRMED' if rec.status in ('scheduled', 'delivered') else 'CANCELLED'}",
+                "END:VEVENT",
+            ]
+        )
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"

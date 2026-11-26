@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from plumbstudio import providers
 from plumbstudio.generator import DEFAULT_CHANNELS, generate_drafts
 from plumbstudio.models import BrandGuidelines, Brief, DraftItem
+from plumbstudio.presets import BrandPreset, PresetManager
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.templates import get_starter_template, list_starter_templates
 from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
@@ -60,6 +61,7 @@ class BriefWorkspaceWidget(QWidget):
         self._queue = queue
         self._providers_path = providers_path
         self._undo_stack = undo_stack or QUndoStack(self)
+        self._preset_manager = PresetManager(queue.workspace_path.parent)
         self._channel_checks: Dict[str, QCheckBox] = {}
         self._max_length_spins: Dict[str, QSpinBox] = {}
         self._job: Optional[dict] = None
@@ -209,9 +211,40 @@ class BriefWorkspaceWidget(QWidget):
         starter_group = QGroupBox("Quick start")
         starter_group.setLayout(starter_row)
 
+        self.preset_combo = QComboBox()
+        self.preset_combo.setObjectName("briefPresetCombo")
+        self.preset_combo.setAccessibleName("Brand voice and channel presets")
+        self.apply_preset_btn = QPushButton("Apply Preset")
+        self.apply_preset_btn.setObjectName("briefApplyPresetBtn")
+        self.save_preset_btn = QPushButton("Save Preset")
+        self.save_preset_btn.setObjectName("secondaryButton")
+        self.import_presets_btn = QPushButton("Import Presets…")
+        self.import_presets_btn.setObjectName("secondaryButton")
+        self.export_presets_btn = QPushButton("Export Presets…")
+        self.export_presets_btn.setObjectName("secondaryButton")
+        self.apply_preset_btn.clicked.connect(
+            lambda _checked=False: self.apply_preset()
+        )
+        self.save_preset_btn.clicked.connect(
+            lambda _checked=False: self.save_current_as_preset()
+        )
+        self.import_presets_btn.clicked.connect(self._import_presets_dialog)
+        self.export_presets_btn.clicked.connect(self._export_presets_dialog)
+        preset_row = QHBoxLayout()
+        preset_row.addWidget(QLabel("Preset"))
+        preset_row.addWidget(self.preset_combo, 1)
+        preset_row.addWidget(self.apply_preset_btn)
+        preset_row.addWidget(self.save_preset_btn)
+        preset_row.addWidget(self.import_presets_btn)
+        preset_row.addWidget(self.export_presets_btn)
+        preset_group = QGroupBox("Brand voice && channel presets")
+        preset_group.setLayout(preset_row)
+        self.refresh_presets()
+
         content = QWidget()
         content_layout = QVBoxLayout(content)
         content_layout.addWidget(starter_group)
+        content_layout.addWidget(preset_group)
         content_layout.addWidget(channel_group)
         content_layout.addLayout(columns)
         content_layout.addWidget(ai_group)
@@ -235,7 +268,81 @@ class BriefWorkspaceWidget(QWidget):
 
     def set_queue(self, queue: EditorialQueue) -> None:
         self._queue = queue
+        self._preset_manager = PresetManager(queue.workspace_path.parent)
+        self.refresh_presets()
         self._apply_saved_brand()
+
+    def refresh_presets(self) -> int:
+        """Reload reusable brand voice & channel presets into the combo box."""
+        current = self.preset_combo.currentData()
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.clear()
+        presets = self._preset_manager.list_presets()
+        for preset in presets:
+            self.preset_combo.addItem(preset.name, preset.preset_id)
+        idx = self.preset_combo.findData(current) if current else -1
+        if idx >= 0:
+            self.preset_combo.setCurrentIndex(idx)
+        self.preset_combo.blockSignals(False)
+        return len(presets)
+
+    def apply_preset(self, preset_id: Optional[str] = None) -> bool:
+        """Apply a reusable brand voice & channel preset with Undo/Redo support."""
+        pid = preset_id or str(self.preset_combo.currentData() or "")
+        preset = self._preset_manager.get_preset(pid)
+        if preset is None:
+            return False
+        before = self.snapshot_state()
+        self._apply_brand(preset.brand)
+        for channel, cb in self._channel_checks.items():
+            cb.setChecked(channel in preset.channels)
+        self.record_brief_change(before, f"Apply preset: {preset.name}")
+        return True
+
+    def save_current_as_preset(self, name: Optional[str] = None) -> BrandPreset:
+        """Save current brand voice, guidelines, and channel selection as a reusable preset."""
+        brief = self.build_brief()
+        preset_name = (name or brief.brand.voice or brief.product or "Custom Preset").strip()
+        preset = BrandPreset(
+            name=preset_name,
+            description=brief.editorial_guidelines[:120],
+            brand=brief.brand,
+            channels=self.selected_channels() or ["Email", "Social"],
+        )
+        self._preset_manager.save_preset(preset)
+        self.refresh_presets()
+        idx = self.preset_combo.findData(preset.preset_id)
+        if idx >= 0:
+            self.preset_combo.setCurrentIndex(idx)
+        return preset
+
+    def export_presets_to(self, path: str | Path) -> Path:
+        return self._preset_manager.export_json(path)
+
+    def import_presets_from(self, path: str | Path) -> int:
+        count = self._preset_manager.import_json(path)
+        self.refresh_presets()
+        return count
+
+    def _import_presets_dialog(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import presets", "", "JSON Files (*.json)"
+        )
+        if path:
+            try:
+                self.import_presets_from(path)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Import presets failed", str(exc))
+
+    def _export_presets_dialog(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export presets", "presets.json", "JSON Files (*.json)"
+        )
+        if path:
+            try:
+                self.export_presets_to(path)
+            except OSError as exc:
+                QMessageBox.warning(self, "Export presets failed", str(exc))
 
     # -- providers ---------------------------------------------------------
 
