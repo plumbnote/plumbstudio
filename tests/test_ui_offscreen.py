@@ -470,7 +470,7 @@ def test_main_window_views_and_navigation(
     qapp, workspace_paths, sample_brief_dict, dialogs
 ):
     window = PlumbStudioMainWindow(workspace_path=str(workspace_paths[0]))
-    assert window.stack.count() == 3
+    assert window.stack.count() == 4
     assert not window.nav_list.item(0).icon().isNull()
 
     window.brief_view.load_from_dict(sample_brief_dict)

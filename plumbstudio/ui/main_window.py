@@ -31,12 +31,14 @@ from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
 from plumbstudio.ui.draft_composer import DraftComposerWidget
 from plumbstudio.ui.icons import app_icon, nav_icon
 from plumbstudio.ui.schedule_board import ScheduleBoardWidget
+from plumbstudio.ui.settings_view import SettingsWidget
 from plumbstudio.ui.theme import apply_theme, status_pill_colors
 
 NAV_PAGES = (
     ("Brief & Brand", "brief"),
     ("Drafts & Review", "drafts"),
     ("Schedule & Delivery", "schedule"),
+    ("Settings", "settings"),
 )
 
 
@@ -62,6 +64,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self,
         workspace_path: Optional[str] = None,
         theme_mode: str = "dark",
+        providers_path: Optional[str | Path] = None,
     ) -> None:
         super().__init__()
         self._theme_mode = theme_mode
@@ -69,19 +72,35 @@ class PlumbStudioMainWindow(QMainWindow):
         self._queue, self._scheduler = self._load_workspace(self._workspace_path)
 
         self.setWindowTitle("PlumbStudio 1.0.0")
+        self.setAccessibleName("PlumbStudio Main Window")
         self.setWindowIcon(app_icon())
         self.resize(1280, 820)
 
         self.stack = QStackedWidget()
-        self.brief_view = BriefWorkspaceWidget(self._queue)
+        self.stack.setAccessibleName("Workspace content views")
+        self.brief_view = BriefWorkspaceWidget(
+            self._queue, providers_path=providers_path
+        )
         self.draft_view = DraftComposerWidget(self._queue, theme_mode=self._theme_mode)
         self.schedule_view = ScheduleBoardWidget(self._queue, self._scheduler)
         self.schedule_view.set_theme_mode(self._theme_mode)
-        for view in (self.brief_view, self.draft_view, self.schedule_view):
+        self.settings_view = SettingsWidget(
+            providers_path=providers_path, theme_mode=self._theme_mode
+        )
+        for view in (
+            self.brief_view,
+            self.draft_view,
+            self.schedule_view,
+            self.settings_view,
+        ):
             self.stack.addWidget(view)
 
         self.nav_list = QListWidget()
         self.nav_list.setObjectName("navList")
+        self.nav_list.setAccessibleName("Primary navigation")
+        self.nav_list.setAccessibleDescription(
+            "Switch between Brief & Brand, Drafts & Review, Schedule & Delivery, and Settings."
+        )
         self.nav_list.setIconSize(QSize(20, 20))
         for label, _icon in NAV_PAGES:
             item = QListWidgetItem(label)
@@ -107,6 +126,8 @@ class PlumbStudioMainWindow(QMainWindow):
         side_layout.addWidget(self.nav_list, stretch=1)
         theme_button = QPushButton("Toggle dark / light")
         theme_button.setObjectName("secondaryButton")
+        theme_button.setAccessibleName("Toggle dark and light color theme")
+        theme_button.setToolTip("Switch between dark and light themes (Ctrl+T)")
         theme_button.clicked.connect(lambda _checked=False: self._toggle_theme())
         side_layout.addWidget(theme_button)
 
@@ -130,6 +151,12 @@ class PlumbStudioMainWindow(QMainWindow):
         self.schedule_view.status_message.connect(self._show_message)
         self.draft_view.draft_updated.connect(self._on_draft_updated)
         self.schedule_view.schedules_changed.connect(self._on_schedules_changed)
+        self.settings_view.providers_reloaded.connect(self._on_providers_reloaded)
+        self.settings_view.ai_default_changed.connect(self.brief_view.ai_toggle.setChecked)
+        self.settings_view.preferred_provider_changed.connect(
+            self.brief_view.select_provider
+        )
+        self.settings_view.theme_requested.connect(self.apply_theme_mode)
 
         self._update_status()
 
@@ -214,6 +241,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self._apply_nav_icons()
         self.draft_view.set_theme_mode(mode)
         self.schedule_view.set_theme_mode(mode)
+        self.settings_view.set_theme_mode(mode)
         self._update_status()
 
     def _apply_nav_icons(self) -> None:
@@ -264,6 +292,14 @@ class PlumbStudioMainWindow(QMainWindow):
     def _on_schedules_changed(self) -> None:
         self.draft_view.refresh_queue_list()
         self._update_status()
+
+    def _on_providers_reloaded(self, count: int) -> None:
+        self.brief_view.refresh_providers()
+        self._show_message(
+            f"Synced {count} PlumbCenter provider(s)."
+            if count
+            else "No PlumbCenter providers configured; using local templates."
+        )
 
     def _show_message(self, message: str) -> None:
         self.statusBar().showMessage(message, 10000)

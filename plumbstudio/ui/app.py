@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 # Absolute imports: PyInstaller runs this file as a top-level script.
@@ -30,6 +31,14 @@ def resolve_workspace(explicit: Optional[str] = None) -> Path:
     return local
 
 
+def configure_high_dpi() -> None:
+    """Configure crisp fractional High-DPI scaling before QApplication creation."""
+    if QApplication.instance() is None:
+        QApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Launch the desktop app. ``argv`` excludes the program name."""
     parser = argparse.ArgumentParser(prog="plumbstudio-gui")
@@ -43,6 +52,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         list(argv) if argv is not None else sys.argv[1:]
     )
 
+    configure_high_dpi()
     app = QApplication.instance() or QApplication(["plumbstudio", *qt_args])
     app.setApplicationName("PlumbStudio")
     app.setApplicationVersion("1.0.0")
