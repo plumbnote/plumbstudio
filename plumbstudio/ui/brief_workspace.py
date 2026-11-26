@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import QTimer, Signal
+from PySide6.QtGui import QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -31,7 +32,9 @@ from plumbstudio import providers
 from plumbstudio.generator import DEFAULT_CHANNELS, generate_drafts
 from plumbstudio.models import BrandGuidelines, Brief, DraftItem
 from plumbstudio.queue import EditorialQueue
+from plumbstudio.templates import get_starter_template, list_starter_templates
 from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
+from plumbstudio.ui.undo_stack import push_snapshot
 
 REQUIRED_FIELDS = ("product", "audience", "benefit", "cta")
 
@@ -44,16 +47,19 @@ class BriefWorkspaceWidget(QWidget):
     """Product brief editor, brand guidelines, and draft generation."""
 
     drafts_generated = Signal(int)
+    sample_workspace_requested = Signal(str)
 
     def __init__(
         self,
         queue: EditorialQueue,
         parent: Optional[QWidget] = None,
         providers_path: Optional[str | Path] = None,
+        undo_stack: Optional[QUndoStack] = None,
     ) -> None:
         super().__init__(parent)
         self._queue = queue
         self._providers_path = providers_path
+        self._undo_stack = undo_stack or QUndoStack(self)
         self._channel_checks: Dict[str, QCheckBox] = {}
         self._max_length_spins: Dict[str, QSpinBox] = {}
         self._job: Optional[dict] = None
@@ -176,8 +182,36 @@ class BriefWorkspaceWidget(QWidget):
         columns.addWidget(brief_group, 1)
         columns.addWidget(brand_group, 1)
 
+        self.starter_combo = QComboBox()
+        self.starter_combo.setObjectName("briefStarterCombo")
+        self.starter_combo.setAccessibleName("Starter brief templates")
+        for tpl in list_starter_templates():
+            self.starter_combo.addItem(tpl["title"], tpl["id"])
+        self.load_template_btn = QPushButton("Load Template")
+        self.load_template_btn.setObjectName("briefLoadTemplateBtn")
+        self.load_template_btn.setAccessibleName("Load selected starter template")
+        self.load_sample_btn = QPushButton("Load Sample Workspace")
+        self.load_sample_btn.setObjectName("briefLoadSampleBtn")
+        self.load_sample_btn.setAccessibleName("Populate workspace with sample drafts")
+        self.load_template_btn.clicked.connect(
+            lambda _checked=False: self.apply_starter_template()
+        )
+        self.load_sample_btn.clicked.connect(
+            lambda _checked=False: self.sample_workspace_requested.emit(
+                str(self.starter_combo.currentData() or "field-notes-demo")
+            )
+        )
+        starter_row = QHBoxLayout()
+        starter_row.addWidget(QLabel("Starter template"))
+        starter_row.addWidget(self.starter_combo, 1)
+        starter_row.addWidget(self.load_template_btn)
+        starter_row.addWidget(self.load_sample_btn)
+        starter_group = QGroupBox("Quick start")
+        starter_group.setLayout(starter_row)
+
         content = QWidget()
         content_layout = QVBoxLayout(content)
+        content_layout.addWidget(starter_group)
         content_layout.addWidget(channel_group)
         content_layout.addLayout(columns)
         content_layout.addWidget(ai_group)
@@ -337,6 +371,35 @@ class BriefWorkspaceWidget(QWidget):
                 self.save_to_path(path)
             except OSError as exc:
                 QMessageBox.warning(self, "Save failed", str(exc))
+
+    def snapshot_state(self) -> dict:
+        """Capture current brief & brand form state for undo/redo."""
+        return self.build_brief().to_dict()
+
+    def restore_state(self, state: dict) -> None:
+        """Restore a captured brief & brand form snapshot."""
+        self.load_from_dict(state)
+
+    def record_brief_change(self, before: dict, description: str = "Edit brief") -> bool:
+        """Push a reversible brief edit onto the shared QUndoStack."""
+        return push_snapshot(
+            self._undo_stack,
+            description,
+            before,
+            self.snapshot_state(),
+            self.restore_state,
+        )
+
+    def apply_starter_template(self, template_id: Optional[str] = None) -> bool:
+        """Load a built-in starter template with Undo/Redo support."""
+        tid = template_id or str(self.starter_combo.currentData() or "field-notes-demo")
+        tpl = get_starter_template(tid)
+        if not tpl:
+            return False
+        before = self.snapshot_state()
+        self.load_from_dict(tpl["brief"])
+        self.record_brief_change(before, f"Load template: {tpl['title']}")
+        return True
 
     def select_provider(self, name: str) -> bool:
         """Select a configured PlumbCenter provider by name if available."""

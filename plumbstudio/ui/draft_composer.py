@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat
+from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat, QUndoStack
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -31,6 +31,7 @@ from plumbstudio.models import DraftItem, GuidelineCheck
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.ui.briefs import find_brief
 from plumbstudio.ui.theme import status_pill_colors
+from plumbstudio.ui.undo_stack import push_snapshot
 
 STATUSES = (
     "awaiting_review",
@@ -72,16 +73,20 @@ class DraftComposerWidget(QWidget):
     """Filtered queue, editor, revisions, compliance, and review actions."""
 
     draft_updated = Signal(str)
+    load_sample_requested = Signal()
+    go_to_brief_requested = Signal()
 
     def __init__(
         self,
         queue: EditorialQueue,
         theme_mode: str = "dark",
         parent: Optional[QWidget] = None,
+        undo_stack: Optional[QUndoStack] = None,
     ) -> None:
         super().__init__(parent)
         self._queue = queue
         self._theme_mode = theme_mode
+        self._undo_stack = undo_stack or QUndoStack(self)
         self._current_draft_id: Optional[str] = None
         self._loaded = ("", "")  # (subject, body) as last loaded from the queue
 
@@ -150,8 +155,28 @@ class DraftComposerWidget(QWidget):
         filters.addRow("Status", self.status_filter)
         filters.addRow("Channel", self.channel_filter)
         queue_layout.addLayout(filters)
+        self.empty_state_panel = QWidget()
+        self.empty_state_panel.setObjectName("draftEmptyStatePanel")
+        empty_actions = QVBoxLayout(self.empty_state_panel)
+        empty_actions.setContentsMargins(0, 6, 0, 0)
+        self.empty_load_sample_btn = QPushButton("Load Sample Workspace")
+        self.empty_load_sample_btn.setObjectName("emptyLoadSampleBtn")
+        self.empty_load_sample_btn.setAccessibleName("Load sample workspace drafts")
+        self.empty_new_brief_btn = QPushButton("Go to Brief & Brand")
+        self.empty_new_brief_btn.setObjectName("secondaryButton")
+        self.empty_new_brief_btn.setAccessibleName("Go to Brief and Brand editor")
+        self.empty_load_sample_btn.clicked.connect(
+            lambda _checked=False: self.load_sample_requested.emit()
+        )
+        self.empty_new_brief_btn.clicked.connect(
+            lambda _checked=False: self.go_to_brief_requested.emit()
+        )
+        empty_actions.addWidget(self.empty_load_sample_btn)
+        empty_actions.addWidget(self.empty_new_brief_btn)
+
         queue_layout.addWidget(self.draft_list, 1)
         queue_layout.addWidget(self.empty_label)
+        queue_layout.addWidget(self.empty_state_panel)
 
         # Editor column
         editor_page = QWidget()
@@ -258,6 +283,34 @@ class DraftComposerWidget(QWidget):
     def is_dirty(self) -> bool:
         return bool(self._current_draft_id) and self._editor_text() != self._loaded
 
+    def snapshot_editor_state(self) -> dict:
+        """Capture current draft editor subject/body/note for undo/redo."""
+        return {
+            "draft_id": self._current_draft_id,
+            "subject": self.subject_input.text(),
+            "body": self.body_input.toPlainText(),
+            "note": self.note_input.text(),
+        }
+
+    def restore_editor_state(self, state: dict) -> None:
+        """Restore a captured draft editor snapshot."""
+        target_id = state.get("draft_id")
+        if target_id and target_id != self._current_draft_id:
+            self.select_draft(target_id)
+        self.subject_input.setText(str(state.get("subject", "")))
+        self.body_input.setPlainText(str(state.get("body", "")))
+        self.note_input.setText(str(state.get("note", "")))
+
+    def record_draft_edit(self, before: dict, description: str = "Edit draft") -> bool:
+        """Push a reversible draft edit onto the shared QUndoStack."""
+        return push_snapshot(
+            self._undo_stack,
+            description,
+            before,
+            self.snapshot_editor_state(),
+            self.restore_editor_state,
+        )
+
     def confirm_discard(self) -> bool:
         """True when there is nothing to lose, or the user agrees to lose it."""
         if not self.is_dirty():
@@ -312,6 +365,7 @@ class DraftComposerWidget(QWidget):
         else:
             self.draft_list.setCurrentRow(-1)
         self.draft_list.blockSignals(False)
+        self.empty_state_panel.setVisible(len(self._queue.list_drafts()) == 0)
 
         if not self._queue.list_drafts():
             self.empty_label.setText("No drafts yet. Generate some from Brief & Brand.")
