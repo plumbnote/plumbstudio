@@ -96,7 +96,10 @@ class PlumbStudioMainWindow(QMainWindow):
             self._queue, providers_path=providers_path, undo_stack=self.undo_stack
         )
         self.draft_view = DraftComposerWidget(
-            self._queue, theme_mode=self._theme_mode, undo_stack=self.undo_stack
+            self._queue,
+            theme_mode=self._theme_mode,
+            undo_stack=self.undo_stack,
+            scheduler=self._scheduler,
         )
         self.schedule_view = ScheduleBoardWidget(self._queue, self._scheduler)
         self.schedule_view.set_theme_mode(self._theme_mode)
@@ -269,8 +272,15 @@ class PlumbStudioMainWindow(QMainWindow):
         self._queue, self._scheduler = queue, scheduler
         self.brief_view.set_queue(queue)
         self.draft_view.set_queue(queue)
+        self.draft_view.set_scheduler(scheduler)
         self.schedule_view.set_context(queue, scheduler)
         self._update_status()
+
+    def import_brief_on_launch(self, brief_path: str | Path) -> None:
+        """Import a brief JSON file into BriefWorkspaceWidget and focus Brief & Brand."""
+        self.brief_view.load_from_path(brief_path)
+        self.nav_list.setCurrentRow(0)
+        self._show_message(f"Imported brief from {Path(brief_path).name}.")
 
     def open_workspace(self, path: str | Path) -> bool:
         """Interactive workspace switch: confirms unsaved edits, reports errors."""

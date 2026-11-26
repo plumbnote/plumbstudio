@@ -82,7 +82,10 @@ def create_parser() -> argparse.ArgumentParser:
     schedules_parser.add_argument("--channel", help="Filter by channel")
 
     # gui command
-    subparsers.add_parser("gui", help="Launch the PlumbStudio native Qt 6 desktop app")
+    gui_parser = subparsers.add_parser("gui", help="Launch the PlumbStudio native Qt 6 desktop app")
+    gui_parser.add_argument("--open-campaign", help="Open a campaign workspace file or directory")
+    gui_parser.add_argument("--import-brief", help="Import a brief JSON file on launch")
+    gui_parser.add_argument("--smoke-test", action="store_true", help="Initialize GUI and exit 0")
 
     return parser
 
@@ -136,6 +139,12 @@ def cmd_gui(parsed: argparse.Namespace) -> int:
     workspace = getattr(parsed, "workspace", None)
     if workspace:
         argv.extend(["--workspace", workspace])
+    if getattr(parsed, "open_campaign", None):
+        argv.extend(["--open-campaign", parsed.open_campaign])
+    if getattr(parsed, "import_brief", None):
+        argv.extend(["--import-brief", parsed.import_brief])
+    if getattr(parsed, "smoke_test", False):
+        argv.append("--smoke-test")
     result = gui_main(argv)
     return int(result) if isinstance(result, int) else 0
 
