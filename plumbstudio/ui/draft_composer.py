@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat, QUndoStack
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -26,11 +30,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from plumbstudio.exporter import write_campaign_markdown
 from plumbstudio.generator import run_guideline_checks
-from plumbstudio.models import DraftItem, GuidelineCheck
+from plumbstudio.models import DraftItem, GuidelineCheck, ScheduleRecord
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
+from plumbstudio.scheduler import LocalSchedulingAdapter
 from plumbstudio.ui.briefs import find_brief
+from plumbstudio.ui.scorecard_widget import CampaignScorecardWidget
 from plumbstudio.ui.theme import status_pill_colors
 from plumbstudio.ui.undo_stack import push_snapshot
 
@@ -83,9 +90,11 @@ class DraftComposerWidget(QWidget):
         theme_mode: str = "dark",
         parent: Optional[QWidget] = None,
         undo_stack: Optional[QUndoStack] = None,
+        scheduler: Optional[LocalSchedulingAdapter] = None,
     ) -> None:
         super().__init__(parent)
         self._queue = queue
+        self._scheduler = scheduler
         self._theme_mode = theme_mode
         self._undo_stack = undo_stack or QUndoStack(self)
         self._current_draft_id: Optional[str] = None
@@ -103,6 +112,8 @@ class DraftComposerWidget(QWidget):
 
         self.draft_list = QListWidget()
         self.draft_list.setObjectName("draftList")
+        self.draft_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.draft_list.setAccessibleName("Editorial review queue (multi-select enabled)")
         self.draft_list.setTextElideMode(Qt.ElideRight)
         self.draft_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.empty_label = QLabel()
@@ -179,7 +190,27 @@ class DraftComposerWidget(QWidget):
         empty_actions.addWidget(self.empty_load_sample_btn)
         empty_actions.addWidget(self.empty_new_brief_btn)
 
+        self.bulk_approve_btn = QPushButton("Bulk Approve")
+        self.bulk_approve_btn.setObjectName("draftBulkApproveBtn")
+        self.bulk_approve_btn.setAccessibleName("Bulk approve selected drafts")
+        self.bulk_reschedule_btn = QPushButton("Bulk Schedule")
+        self.bulk_reschedule_btn.setObjectName("draftBulkRescheduleBtn")
+        self.bulk_reschedule_btn.setAccessibleName("Bulk schedule or reschedule selected drafts")
+        self.bulk_export_btn = QPushButton("Bulk Export…")
+        self.bulk_export_btn.setObjectName("draftBulkExportBtn")
+        self.bulk_export_btn.setAccessibleName("Export selected drafts as Markdown")
+        self.bulk_approve_btn.clicked.connect(lambda _c=False: self.bulk_approve())
+        self.bulk_reschedule_btn.clicked.connect(lambda _c=False: self.bulk_reschedule())
+        self.bulk_export_btn.clicked.connect(self._bulk_export_dialog)
+
+        bulk_row = QHBoxLayout()
+        bulk_row.setContentsMargins(0, 4, 0, 0)
+        bulk_row.addWidget(self.bulk_approve_btn)
+        bulk_row.addWidget(self.bulk_reschedule_btn)
+        bulk_row.addWidget(self.bulk_export_btn)
+
         queue_layout.addWidget(self.draft_list, 1)
+        queue_layout.addLayout(bulk_row)
         queue_layout.addWidget(self.empty_label)
         queue_layout.addWidget(self.empty_state_panel)
 
@@ -242,8 +273,11 @@ class DraftComposerWidget(QWidget):
         split.setStretchFactor(2, 1)
         self.main_splitter = split
 
+        self.scorecard_widget = CampaignScorecardWidget(theme_mode=self._theme_mode)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(split)
+        layout.addWidget(self.scorecard_widget)
+        layout.addWidget(split, 1)
 
         self.status_filter.currentIndexChanged.connect(
             lambda _index: self.refresh_queue_list()
@@ -288,6 +322,168 @@ class DraftComposerWidget(QWidget):
 
     def is_dirty(self) -> bool:
         return bool(self._current_draft_id) and self._editor_text() != self._loaded
+
+    def set_scheduler(self, scheduler: Optional[LocalSchedulingAdapter]) -> None:
+        self._scheduler = scheduler
+        self._refresh_scorecard()
+
+    def _refresh_scorecard(self) -> None:
+        schedules = self._scheduler.list_schedules() if self._scheduler is not None else []
+        self.scorecard_widget.update_scorecard(
+            self._queue.list_drafts(), schedules=schedules
+        )
+
+    def selected_draft_ids(self) -> List[str]:
+        """Return all draft IDs currently selected in the multi-select queue list."""
+        ids: List[str] = []
+        for item in self.draft_list.selectedItems():
+            did = item.data(Qt.UserRole)
+            if did and did not in ids:
+                ids.append(did)
+        if not ids and self._current_draft_id:
+            ids.append(self._current_draft_id)
+        return ids
+
+    def _snapshot_queue_and_schedules(self) -> dict:
+        return {
+            "drafts": {did: d.to_dict() for did, d in self._queue.drafts.items()},
+            "schedules": (
+                {sid: s.to_dict() for sid, s in self._scheduler.schedules.items()}
+                if self._scheduler is not None
+                else None
+            ),
+        }
+
+    def _restore_queue_and_schedules(self, state: dict) -> None:
+        self._queue.drafts = {
+            did: DraftItem.from_dict(dict(ddata))
+            for did, ddata in state["drafts"].items()
+        }
+        self._queue.save()
+        if self._scheduler is not None and state.get("schedules") is not None:
+            self._scheduler.schedules = {
+                sid: ScheduleRecord.from_dict(dict(sdata))
+                for sid, sdata in state["schedules"].items()
+            }
+            self._scheduler.save()
+        self.refresh_queue_list()
+        if self._current_draft_id:
+            self.select_draft(self._current_draft_id)
+        self.draft_updated.emit(self._current_draft_id or "")
+
+    def bulk_approve(
+        self,
+        draft_ids: Optional[List[str]] = None,
+        reviewer: Optional[str] = None,
+    ) -> int:
+        """Approve all selected drafts with Undo/Redo support."""
+        targets = draft_ids if draft_ids is not None else self.selected_draft_ids()
+        if not targets:
+            return 0
+        who = (reviewer or self.author_input.text().strip() or "reviewer")
+        if who.lower() == "generator":
+            who = "reviewer"
+
+        before = self._snapshot_queue_and_schedules()
+        approved_count = 0
+        for did in targets:
+            draft = self._queue.get_draft(did)
+            if draft and draft.revisions and draft.status not in ("scheduled", "delivered"):
+                self._queue.approve(did, who, note="Bulk approved")
+                approved_count += 1
+
+        if approved_count:
+            push_snapshot(
+                self._undo_stack,
+                f"Bulk approve {approved_count} draft(s)",
+                before,
+                self._snapshot_queue_and_schedules(),
+                self._restore_queue_and_schedules,
+            )
+            self.refresh_queue_list()
+            self.draft_updated.emit(targets[0])
+        return approved_count
+
+    def bulk_reschedule(
+        self,
+        draft_ids: Optional[List[str]] = None,
+        when: Optional[str] = None,
+        scheduler: Optional[LocalSchedulingAdapter] = None,
+    ) -> int:
+        """Schedule approved or reschedule pending drafts for all selected IDs with Undo/Redo."""
+        sched = scheduler or self._scheduler
+        if sched is None:
+            return 0
+        targets = draft_ids if draft_ids is not None else self.selected_draft_ids()
+        if not targets:
+            return 0
+        target_when = when or (
+            (datetime.now(timezone.utc) + timedelta(hours=2))
+            .replace(microsecond=0)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+
+        prev_scheduler = self._scheduler
+        self._scheduler = sched
+        before = self._snapshot_queue_and_schedules()
+        updated = 0
+        for did in targets:
+            draft = self._queue.get_draft(did)
+            if not draft:
+                continue
+            existing = [
+                s
+                for s in sched.list_schedules()
+                if s.draft_id == did and s.status != "delivered"
+            ]
+            if existing:
+                sched.reschedule(existing[-1].schedule_id, target_when)
+                updated += 1
+            elif draft.status == "approved":
+                sched.schedule(draft, target_when)
+                self._queue.save()
+                updated += 1
+
+        if updated:
+            push_snapshot(
+                self._undo_stack,
+                f"Bulk schedule {updated} draft(s)",
+                before,
+                self._snapshot_queue_and_schedules(),
+                self._restore_queue_and_schedules,
+            )
+            self.refresh_queue_list()
+            self.draft_updated.emit(targets[0])
+        else:
+            self._scheduler = prev_scheduler
+        return updated
+
+    def bulk_export_markdown(
+        self, path: str | Path, draft_ids: Optional[List[str]] = None
+    ) -> Path:
+        """Export selected drafts (or all drafts if none selected) to Markdown."""
+        targets = draft_ids if draft_ids is not None else self.selected_draft_ids()
+        if targets:
+            drafts = [d for d in self._queue.list_drafts() if d.draft_id in set(targets)]
+        else:
+            drafts = self._queue.list_drafts()
+        schedules = (
+            [s for s in self._scheduler.list_schedules() if not targets or s.draft_id in set(targets)]
+            if self._scheduler is not None
+            else []
+        )
+        return write_campaign_markdown(path, drafts, schedules=schedules)
+
+    def _bulk_export_dialog(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export selected drafts as Markdown", "selected_drafts.md", "Markdown (*.md)"
+        )
+        if path:
+            try:
+                self.bulk_export_markdown(path)
+            except OSError as exc:
+                QMessageBox.warning(self, "Bulk export failed", str(exc))
 
     def snapshot_editor_state(self) -> dict:
         """Capture current draft editor subject/body/note for undo/redo."""
@@ -351,6 +547,11 @@ class DraftComposerWidget(QWidget):
         channel = self.channel_filter.currentData() or None
         drafts = self._queue.list_drafts(status=status, channel=channel)
         dirty = self.is_dirty()
+        prev_selected_ids = {
+            item.data(Qt.UserRole)
+            for item in self.draft_list.selectedItems()
+            if item.data(Qt.UserRole)
+        }
         selected = None
         self.draft_list.blockSignals(True)
         self.draft_list.clear()
@@ -370,8 +571,13 @@ class DraftComposerWidget(QWidget):
             self.draft_list.setCurrentItem(selected)
         else:
             self.draft_list.setCurrentRow(-1)
+        for row in range(self.draft_list.count()):
+            row_item = self.draft_list.item(row)
+            if row_item.data(Qt.UserRole) in prev_selected_ids:
+                row_item.setSelected(True)
         self.draft_list.blockSignals(False)
         self.empty_state_panel.setVisible(len(self._queue.list_drafts()) == 0)
+        self._refresh_scorecard()
 
         if not self._queue.list_drafts():
             self.empty_label.setText("No drafts yet. Generate some from Brief & Brand.")

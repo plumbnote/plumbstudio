@@ -16,6 +16,7 @@ from .scheduler import SchedulingAdapter, LocalSchedulingAdapter, format_schedul
 from .brief_store import BriefStore
 from .presets import BrandPreset, PresetManager, builtin_presets
 from .readability import ReadabilityStats, analyze_text
+from .scorecard import CampaignScorecard, compute_campaign_scorecard
 from .exporter import (
     export_campaign_html,
     export_campaign_markdown,

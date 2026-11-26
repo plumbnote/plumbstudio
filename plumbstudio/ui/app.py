@@ -17,14 +17,21 @@ from plumbstudio.ui.main_window import PlumbStudioMainWindow
 from plumbstudio.ui.theme import apply_theme
 
 
-def resolve_workspace(explicit: Optional[str] = None) -> Path:
+def resolve_workspace(
+    explicit: Optional[str] = None,
+    open_campaign: Optional[str] = None,
+) -> Path:
     """Pick the workspace file for this launch.
 
-    An explicit ``--workspace`` wins. A packaged executable has no meaningful
-    working directory, so it stores its workspace under the user's home.
+    ``--open-campaign`` accepts either a workspace JSON file or a campaign directory.
+    An explicit ``--workspace`` wins over defaults.
     """
-    if explicit:
-        return Path(explicit)
+    target = open_campaign or explicit
+    if target:
+        p = Path(target)
+        if p.is_dir() or (not p.exists() and p.suffix.lower() != ".json"):
+            return p / "workspace.json"
+        return p
     local = Path(DEFAULT_WORKSPACE)
     if getattr(sys, "frozen", False) and not local.exists():
         return Path.home() / DEFAULT_WORKSPACE
@@ -44,6 +51,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="plumbstudio-gui")
     parser.add_argument("--workspace", help="Path to the workspace JSON file")
     parser.add_argument(
+        "--open-campaign",
+        help="Open a campaign workspace JSON file or campaign directory on launch",
+    )
+    parser.add_argument(
+        "--import-brief",
+        help="Import a product brief JSON file into Brief & Brand on launch",
+    )
+    parser.add_argument(
         "--smoke-test",
         action="store_true",
         help="Initialize main window, process Qt events, and exit cleanly (for packaging verification)",
@@ -59,9 +74,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     app.setWindowIcon(app_icon())
     apply_theme(app, "dark")
 
-    workspace = resolve_workspace(args.workspace)
+    workspace = resolve_workspace(args.workspace, open_campaign=args.open_campaign)
     try:
         window = PlumbStudioMainWindow(workspace_path=str(workspace))
+        if args.import_brief:
+            window.import_brief_on_launch(args.import_brief)
     except Exception as exc:  # unreadable or corrupt workspace files
         QMessageBox.critical(
             None, "PlumbStudio", f"Could not open workspace {workspace}:\n{exc}"
