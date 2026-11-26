@@ -34,6 +34,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Launch the desktop app. ``argv`` excludes the program name."""
     parser = argparse.ArgumentParser(prog="plumbstudio-gui")
     parser.add_argument("--workspace", help="Path to the workspace JSON file")
+    parser.add_argument(
+        "--smoke-test",
+        action="store_true",
+        help="Initialize main window, process Qt events, and exit cleanly (for packaging verification)",
+    )
     args, qt_args = parser.parse_known_args(
         list(argv) if argv is not None else sys.argv[1:]
     )
@@ -53,6 +58,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         return 1
     window.show()
+    if args.smoke_test:
+        app.processEvents()
+        window.close()
+        app.processEvents()
+        return 0
     return app.exec()
 
 
