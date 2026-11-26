@@ -1,13 +1,13 @@
 """Editorial queue backed by local JSON workspace."""
 
+import difflib
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 
-from .models import DraftItem, Revision, ReviewNote, GuidelineCheck
-from .generator import generate_drafts, _run_guideline_checks
+from .models import Brief, DraftItem, Revision, ReviewNote, GuidelineCheck
+from .generator import run_guideline_checks
 
 
 DEFAULT_WORKSPACE = ".plumbstudio/workspace.json"
@@ -41,7 +41,15 @@ class EditorialQueue:
         """Get a draft by ID."""
         return self.drafts.get(draft_id)
 
-    def revise(self, draft_id: str, body: str, author: str, note: str = "", subject: Optional[str] = None) -> DraftItem:
+    def revise(
+        self,
+        draft_id: str,
+        body: str,
+        author: str,
+        note: str = "",
+        subject: Optional[str] = None,
+        brief: Optional[Brief] = None,
+    ) -> DraftItem:
         """
         Create a new revision for a draft.
 
@@ -56,7 +64,10 @@ class EditorialQueue:
 
         # Re-run guideline checks using the brief info from the first revision
         # We need to reconstruct enough brief info for checks
-        checks = self._run_checks_for_revision(draft, body, subject)
+        if brief is not None:
+            checks = run_guideline_checks(brief, draft.channel, body, subject)
+        else:
+            checks = self._run_checks_for_revision(draft, body, subject)
 
         revision = Revision(
             version=new_version,
@@ -153,6 +164,29 @@ class EditorialQueue:
 
         self.save()
         return draft
+
+    def compute_diff(self, draft_id: str, from_version: int, to_version: int) -> str:
+        """Compute a unified diff between two revisions of a draft."""
+        draft = self.drafts.get(draft_id)
+        if not draft:
+            raise ValueError(f"Draft {draft_id} not found")
+
+        rev_map = {r.version: r for r in draft.revisions}
+        if from_version not in rev_map or to_version not in rev_map:
+            raise ValueError(f"Revision {from_version} or {to_version} not found for draft {draft_id}")
+
+        r_from = rev_map[from_version]
+        r_to = rev_map[to_version]
+        from_text = (f"Subject: {r_from.subject}\n" if r_from.subject else "") + r_from.body
+        to_text = (f"Subject: {r_to.subject}\n" if r_to.subject else "") + r_to.body
+        diff_lines = difflib.unified_diff(
+            from_text.splitlines(),
+            to_text.splitlines(),
+            fromfile=f"v{from_version}",
+            tofile=f"v{to_version}",
+            lineterm="",
+        )
+        return "\n".join(diff_lines)
 
     def save(self) -> None:
         """Save queue to workspace file."""

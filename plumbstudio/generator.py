@@ -1,19 +1,30 @@
 """Channel-specific draft generation with automated guideline checks."""
 
-from typing import List, Optional
+from pathlib import Path
+from typing import List, Optional, Tuple, Union
 from .models import Brief, DraftItem, Revision, GuidelineCheck
 
 
 DEFAULT_CHANNELS = ["Email", "Social", "LinkedIn", "Blog"]
 
 
-def generate_drafts(brief: Brief, channels: Optional[List[str]] = None) -> List[DraftItem]:
+def generate_drafts(
+    brief: Brief,
+    channels: Optional[List[str]] = None,
+    use_ai: bool = False,
+    provider_name: Optional[str] = None,
+    providers_path: Optional[Union[str, Path]] = None,
+) -> List[DraftItem]:
     """
     Generate channel-specific drafts from a brief.
 
     Args:
         brief: The product brief containing product, benefit, cta, audience, etc.
         channels: Optional list of channels to generate. Defaults to Email and Social.
+        use_ai: When True, attempt AI generation via ~/.plumbnote/providers.json
+            with automatic fallback to local templates.
+        provider_name: Optional PlumbCenter provider name override.
+        providers_path: Optional custom providers.json path.
 
     Returns:
         List of DraftItem objects, each with an initial revision and guideline checks.
@@ -23,8 +34,19 @@ def generate_drafts(brief: Brief, channels: Optional[List[str]] = None) -> List[
 
     drafts = []
     for channel in channels:
-        body, subject = _generate_channel_copy(brief, channel)
-        checks = _run_guideline_checks(brief, channel, body, subject)
+        if use_ai:
+            from .providers import generate_channel_copy_ai
+
+            body, subject = generate_channel_copy_ai(
+                brief,
+                channel,
+                provider=provider_name,
+                path=providers_path,
+            )
+        else:
+            body, subject = _generate_channel_copy(brief, channel)
+
+        checks = run_guideline_checks(brief, channel, body, subject)
 
         revision = Revision(
             version=1,
@@ -46,7 +68,7 @@ def generate_drafts(brief: Brief, channels: Optional[List[str]] = None) -> List[
     return drafts
 
 
-def _generate_channel_copy(brief: Brief, channel: str) -> tuple[str, Optional[str]]:
+def _generate_channel_copy(brief: Brief, channel: str) -> Tuple[str, Optional[str]]:
     """Generate copy for a specific channel."""
     product = brief.product
     benefit = brief.benefit
@@ -95,7 +117,12 @@ def _generate_channel_copy(brief: Brief, channel: str) -> tuple[str, Optional[st
     return body, subject
 
 
-def _run_guideline_checks(brief: Brief, channel: str, body: str, subject: Optional[str]) -> List[GuidelineCheck]:
+def run_guideline_checks(
+    brief: Brief,
+    channel: str,
+    body: str,
+    subject: Optional[str] = None,
+) -> List[GuidelineCheck]:
     """Run automated editorial guideline checks on generated copy."""
     checks = []
 
@@ -162,3 +189,6 @@ def _run_guideline_checks(brief: Brief, channel: str, body: str, subject: Option
         ))
 
     return checks
+
+
+_run_guideline_checks = run_guideline_checks

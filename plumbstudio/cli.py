@@ -81,12 +81,18 @@ def create_parser() -> argparse.ArgumentParser:
     schedules_parser.add_argument("--status", help="Filter by status")
     schedules_parser.add_argument("--channel", help="Filter by channel")
 
+    # gui command
+    subparsers.add_parser("gui", help="Launch the PlumbStudio native Qt 6 desktop app")
+
     return parser
 
 
 def main(args: Optional[List[str]] = None) -> int:
     parser = create_parser()
     parsed = parser.parse_args(args)
+
+    if parsed.command == "gui":
+        return cmd_gui(parsed)
 
     # Initialize queue and scheduler
     queue = EditorialQueue(parsed.workspace)
@@ -113,6 +119,25 @@ def main(args: Optional[List[str]] = None) -> int:
     else:
         parser.print_help()
         return 1
+
+
+def cmd_gui(parsed: argparse.Namespace) -> int:
+    """Launch the native desktop app. The Qt import stays inside this command."""
+    try:
+        from .ui.app import main as gui_main
+    except ImportError as exc:
+        print(
+            'PlumbStudio GUI is unavailable. Install it with: pip install "plumbstudio[gui]"',
+            file=sys.stderr,
+        )
+        print(str(exc), file=sys.stderr)
+        return 1
+    argv: List[str] = []
+    workspace = getattr(parsed, "workspace", None)
+    if workspace:
+        argv.extend(["--workspace", workspace])
+    result = gui_main(argv)
+    return int(result) if isinstance(result, int) else 0
 
 
 def cmd_generate(parsed: argparse.Namespace, queue: EditorialQueue) -> int:

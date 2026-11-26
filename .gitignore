@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+*.spec
+
+# Testing & caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local PlumbStudio workspace data
+.plumbstudio/
+
+# Virtual environments
+.venv/
+venv/
