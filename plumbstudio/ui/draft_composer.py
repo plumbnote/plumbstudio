@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from plumbstudio.generator import run_guideline_checks
 from plumbstudio.models import DraftItem, GuidelineCheck
 from plumbstudio.queue import EditorialQueue
+from plumbstudio.readability import analyze_text
 from plumbstudio.ui.briefs import find_brief
 from plumbstudio.ui.theme import status_pill_colors
 from plumbstudio.ui.undo_stack import push_snapshot
@@ -141,6 +142,10 @@ class DraftComposerWidget(QWidget):
         self.diff_view = QPlainTextEdit()
         self.diff_view.setReadOnly(True)
         self.diff_view.setObjectName("draftDiffView")
+        self.stats_label = QLabel()
+        self.stats_label.setObjectName("draftReadabilityStats")
+        self.stats_label.setAccessibleName("Revision word count and readability statistics")
+        self.stats_label.setWordWrap(True)
         self._highlighter = DiffHighlighter(self.diff_view.document(), theme_mode)
         self.compliance_title = QLabel()
         self.compliance_title.setWordWrap(True)
@@ -213,6 +218,7 @@ class DraftComposerWidget(QWidget):
         rev_layout = QVBoxLayout(rev_box)
         rev_layout.addWidget(self.revision_list)
         rev_layout.addWidget(self.diff_view, 1)
+        rev_layout.addWidget(self.stats_label)
         compliance_box = QGroupBox("Guideline compliance")
         compliance_layout = QVBoxLayout(compliance_box)
         compliance_layout.addWidget(self.compliance_title)
@@ -488,17 +494,23 @@ class DraftComposerWidget(QWidget):
         draft = self._selected_draft()
         if not draft or row < 0 or row >= len(draft.revisions):
             self.diff_view.clear()
+            self.stats_label.clear()
             self.compliance_list.clear()
             self.compliance_title.setText("Select a draft to see its checks.")
             return
         rev = draft.revisions[row]
         if row > 0:
+            prior = draft.revisions[row - 1]
             diff = self._queue.compute_diff(
-                draft.draft_id, draft.revisions[row - 1].version, rev.version
+                draft.draft_id, prior.version, rev.version
             )
             self.diff_view.setPlainText(diff or "(No text changes in this revision)")
+            stats = analyze_text(rev.body, prior_text=prior.body)
+            self.stats_label.setText(stats.summary(prior_version=prior.version))
         else:
             self.diff_view.setPlainText("(Initial revision — no prior diff)")
+            stats = analyze_text(rev.body)
+            self.stats_label.setText(stats.summary())
         self.compliance_title.setText(f"Checks for saved revision v{rev.version}")
         self._show_compliance(rev.checks)
 
