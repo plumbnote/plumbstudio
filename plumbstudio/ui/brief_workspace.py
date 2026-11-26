@@ -1,0 +1,459 @@
+"""Brief and brand workspace widget."""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from plumbstudio import providers
+from plumbstudio.generator import DEFAULT_CHANNELS, generate_drafts
+from plumbstudio.models import BrandGuidelines, Brief, DraftItem
+from plumbstudio.queue import EditorialQueue
+from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
+
+REQUIRED_FIELDS = ("product", "audience", "benefit", "cta")
+
+
+def _default_max_length(channel: str) -> int:
+    return 280 if channel == "Social" else 2000
+
+
+class BriefWorkspaceWidget(QWidget):
+    """Product brief editor, brand guidelines, and draft generation."""
+
+    drafts_generated = Signal(int)
+
+    def __init__(
+        self,
+        queue: EditorialQueue,
+        parent: Optional[QWidget] = None,
+        providers_path: Optional[str | Path] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._queue = queue
+        self._providers_path = providers_path
+        self._channel_checks: Dict[str, QCheckBox] = {}
+        self._max_length_spins: Dict[str, QSpinBox] = {}
+        self._job: Optional[dict] = None
+        self.last_notice = ""
+
+        self.product_input = QLineEdit()
+        self.product_input.setObjectName("briefProduct")
+        self.audience_input = QLineEdit()
+        self.audience_input.setObjectName("briefAudience")
+        self.benefit_input = QLineEdit()
+        self.benefit_input.setObjectName("briefBenefit")
+        self.cta_input = QLineEdit()
+        self.cta_input.setObjectName("briefCta")
+        self.product_facts_input = QPlainTextEdit()
+        self.product_facts_input.setPlaceholderText("One fact per line")
+        self.audience_notes_input = QPlainTextEdit()
+        self.editorial_guidelines_input = QPlainTextEdit()
+        self.voice_input = QLineEdit()
+        self.voice_input.setPlaceholderText("e.g. Practical and direct")
+        self.banned_terms_input = QPlainTextEdit()
+        self.banned_terms_input.setPlaceholderText("Comma or newline separated")
+        for editor in (
+            self.product_facts_input,
+            self.audience_notes_input,
+            self.editorial_guidelines_input,
+            self.banned_terms_input,
+        ):
+            editor.setTabChangesFocus(True)
+            editor.setMinimumHeight(64)
+            editor.setMaximumHeight(96)
+
+        brief_form = QFormLayout()
+        brief_form.addRow("Product *", self.product_input)
+        brief_form.addRow("Audience *", self.audience_input)
+        brief_form.addRow("Benefit *", self.benefit_input)
+        brief_form.addRow("Call to action *", self.cta_input)
+        brief_form.addRow("Product facts", self.product_facts_input)
+        brief_form.addRow("Audience notes", self.audience_notes_input)
+        brief_group = QGroupBox("Product brief")
+        brief_group.setLayout(brief_form)
+
+        brand_form = QFormLayout()
+        brand_form.addRow("Brand voice", self.voice_input)
+        brand_form.addRow("Editorial guidelines", self.editorial_guidelines_input)
+        brand_form.addRow("Banned terms", self.banned_terms_input)
+        for channel in DEFAULT_CHANNELS:
+            spin = QSpinBox()
+            spin.setRange(50, 100000)
+            spin.setValue(_default_max_length(channel))
+            spin.setSuffix(" characters")
+            spin.setObjectName(f"maxLength{channel}")
+            self._max_length_spins[channel] = spin
+            brand_form.addRow(f"{channel} max length", spin)
+        brand_group = QGroupBox("Brand voice && guidelines")
+        brand_group.setLayout(brand_form)
+
+        channel_row = QHBoxLayout()
+        for channel in DEFAULT_CHANNELS:
+            check = QCheckBox(channel)
+            check.setObjectName(f"channel{channel}")
+            check.setChecked(channel in ("Email", "Social"))
+            self._channel_checks[channel] = check
+            channel_row.addWidget(check)
+        channel_row.addStretch()
+        channel_group = QGroupBox("Channels")
+        channel_group.setLayout(channel_row)
+
+        self.ai_toggle = QCheckBox("Use AI generation")
+        self.ai_toggle.setObjectName("briefAiToggle")
+        self.provider_combo = QComboBox()
+        self.provider_combo.setObjectName("briefProviderCombo")
+        self.provider_combo.setMinimumWidth(260)
+        self.refresh_providers_btn = QPushButton("Reload providers")
+        self.refresh_providers_btn.setObjectName("secondaryButton")
+        self.provider_hint = QLabel()
+        self.provider_hint.setObjectName("mutedLabel")
+        self.provider_hint.setWordWrap(True)
+        ai_row = QHBoxLayout()
+        ai_row.addWidget(self.ai_toggle)
+        ai_row.addWidget(self.provider_combo)
+        ai_row.addWidget(self.refresh_providers_btn)
+        ai_row.addStretch()
+        ai_group = QGroupBox("Generation (PlumbCenter providers)")
+        ai_layout = QVBoxLayout(ai_group)
+        ai_layout.addLayout(ai_row)
+        ai_layout.addWidget(self.provider_hint)
+
+        self.load_btn = QPushButton("Load JSON…")
+        self.load_btn.setObjectName("secondaryButton")
+        self.save_btn = QPushButton("Save JSON…")
+        self.save_btn.setObjectName("secondaryButton")
+        self.generate_btn = QPushButton("Generate Drafts")
+        self.generate_btn.setObjectName("briefGenerateBtn")
+        self.generate_btn.setShortcut("Ctrl+Return")
+
+        self.load_btn.clicked.connect(self._load_json_dialog)
+        self.save_btn.clicked.connect(self._save_json_dialog)
+        self.generate_btn.clicked.connect(self._on_generate)
+        self.ai_toggle.toggled.connect(self._update_provider_state)
+        self.refresh_providers_btn.clicked.connect(
+            lambda _checked=False: self.refresh_providers()
+        )
+
+        actions = QHBoxLayout()
+        actions.setContentsMargins(12, 0, 12, 8)
+        actions.addWidget(self.load_btn)
+        actions.addWidget(self.save_btn)
+        actions.addStretch()
+        actions.addWidget(self.generate_btn)
+
+        columns = QHBoxLayout()
+        columns.addWidget(brief_group, 1)
+        columns.addWidget(brand_group, 1)
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.addWidget(channel_group)
+        content_layout.addLayout(columns)
+        content_layout.addWidget(ai_group)
+        content_layout.addStretch()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(content)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(scroll, 1)
+        layout.addLayout(actions)
+
+        self._poll = QTimer(self)
+        self._poll.setInterval(50)
+        self._poll.timeout.connect(self._poll_job)
+
+        self.refresh_providers()
+        self._apply_saved_brand()
+
+    def set_queue(self, queue: EditorialQueue) -> None:
+        self._queue = queue
+        self._apply_saved_brand()
+
+    # -- providers ---------------------------------------------------------
+
+    def refresh_providers(self) -> None:
+        path = self._providers_path
+        entries = []
+        default = None
+        try:
+            for provider_id in providers.list_providers(path):
+                entries.append(providers.get_provider(provider_id, path))
+            default = providers.get_provider(None, path)
+        except Exception:  # a malformed providers.json must not block the app
+            entries = []
+        self.provider_combo.clear()
+        for provider in entries:
+            detail = provider.default_model or provider.type
+            self.provider_combo.addItem(f"{provider.id} · {detail}", provider.id)
+        if not entries:
+            self.provider_combo.addItem("No providers configured", None)
+        index = self.provider_combo.findData(default.id) if default else 0
+        self.provider_combo.setCurrentIndex(max(index, 0))
+        self._update_provider_state()
+
+    def _update_provider_state(self, *_args) -> None:
+        enabled = self.ai_toggle.isChecked()
+        configured = self.provider_combo.currentData() is not None
+        self.provider_combo.setEnabled(enabled and configured)
+        if not enabled:
+            text = "Drafts are generated from local templates."
+        elif configured:
+            text = (
+                "The brief is sent to the selected provider. If a request fails, "
+                "that channel uses the local template."
+            )
+        else:
+            text = (
+                "No providers found in ~/.plumbnote/providers.json. "
+                "Local templates will be used."
+            )
+        self.provider_hint.setText(text)
+
+    # -- brief <-> form ----------------------------------------------------
+
+    def build_brief(self) -> Brief:
+        facts = [
+            line.strip()
+            for line in self.product_facts_input.toPlainText().splitlines()
+            if line.strip()
+        ]
+        banned_raw = self.banned_terms_input.toPlainText().replace(",", "\n")
+        banned = [t.strip() for t in banned_raw.splitlines() if t.strip()]
+        guidelines = self.editorial_guidelines_input.toPlainText().strip()
+        brand = BrandGuidelines(
+            voice=self.voice_input.text().strip(),
+            editorial_guidelines=guidelines,
+            banned_terms=banned,
+            channel_max_lengths={
+                ch: spin.value() for ch, spin in self._max_length_spins.items()
+            },
+        )
+        return Brief(
+            product=self.product_input.text().strip(),
+            audience=self.audience_input.text().strip(),
+            benefit=self.benefit_input.text().strip(),
+            cta=self.cta_input.text().strip(),
+            product_facts=facts,
+            audience_notes=self.audience_notes_input.toPlainText().strip(),
+            editorial_guidelines=guidelines,
+            brand=brand,
+        )
+
+    def load_from_dict(self, data: dict) -> None:
+        if not isinstance(data, dict):
+            raise ValueError("A brief file must contain a JSON object.")
+        brand = data.get("brand")
+        if brand is not None and not isinstance(brand, dict):
+            raise ValueError("'brand' must be a JSON object.")
+        self._apply_brief(Brief.from_dict(dict(data)))
+
+    def load_from_path(self, path: str | Path) -> None:
+        with open(path, encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+        self.load_from_dict(data)
+
+    def save_to_path(self, path: str | Path) -> None:
+        with open(Path(path), "w", encoding="utf-8") as handle:
+            json.dump(self.build_brief().to_dict(), handle, indent=2)
+
+    def _apply_brief(self, brief: Brief) -> None:
+        self.product_input.setText(brief.product)
+        self.audience_input.setText(brief.audience)
+        self.benefit_input.setText(brief.benefit)
+        self.cta_input.setText(brief.cta)
+        self.product_facts_input.setPlainText("\n".join(brief.product_facts))
+        self.audience_notes_input.setPlainText(brief.audience_notes)
+        # A brief file without brand settings must not inherit the previous ones.
+        self._apply_brand(brief.brand or BrandGuidelines())
+        if brief.editorial_guidelines:
+            self.editorial_guidelines_input.setPlainText(brief.editorial_guidelines)
+
+    def _apply_brand(self, brand: BrandGuidelines) -> None:
+        self.voice_input.setText(brand.voice)
+        self.editorial_guidelines_input.setPlainText(brand.editorial_guidelines)
+        self.banned_terms_input.setPlainText("\n".join(brand.banned_terms))
+        for channel, spin in self._max_length_spins.items():
+            spin.setValue(
+                brand.channel_max_lengths.get(channel, _default_max_length(channel))
+            )
+
+    def _apply_saved_brand(self) -> None:
+        try:
+            brand = open_brief_store(self._queue).load_brand()
+        except STORE_ERRORS:
+            return
+        if brand is not None:
+            self._apply_brand(brand)
+
+    def _load_json_dialog(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load brief", "", "JSON Files (*.json)"
+        )
+        if path:
+            try:
+                self.load_from_path(path)
+            except (OSError, TypeError, ValueError, AttributeError) as exc:
+                QMessageBox.warning(self, "Load failed", str(exc))
+
+    def _save_json_dialog(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save brief", "brief.json", "JSON Files (*.json)"
+        )
+        if path:
+            try:
+                self.save_to_path(path)
+            except OSError as exc:
+                QMessageBox.warning(self, "Save failed", str(exc))
+
+    # -- generation --------------------------------------------------------
+
+    def selected_channels(self) -> List[str]:
+        return [ch for ch, cb in self._channel_checks.items() if cb.isChecked()]
+
+    @property
+    def is_generating(self) -> bool:
+        return self._job is not None
+
+    def _on_generate(self) -> None:
+        if self.is_generating:
+            return
+        brief = self.build_brief()
+        missing = [name for name in REQUIRED_FIELDS if not getattr(brief, name)]
+        if missing:
+            QMessageBox.warning(
+                self,
+                "Incomplete brief",
+                f"Missing required fields: {', '.join(missing)}",
+            )
+            return
+        channels = self.selected_channels()
+        if not channels:
+            QMessageBox.warning(self, "No channels", "Select at least one channel.")
+            return
+
+        job = {"brief": brief, "queue": self._queue, "ai": self.ai_toggle.isChecked()}
+        provider = self.provider_combo.currentData()
+        job["provider"] = provider
+        if not (job["ai"] and provider):
+            job["drafts"] = generate_drafts(brief, channels=channels)
+            self._finish(job)
+            return
+
+        # Provider calls can take many seconds per channel: keep the UI live.
+        providers_path = self._providers_path
+
+        def work() -> None:
+            try:
+                job["drafts"] = generate_drafts(
+                    brief,
+                    channels=channels,
+                    use_ai=True,
+                    provider_name=provider,
+                    providers_path=providers_path,
+                )
+            except Exception:  # any provider failure falls back to templates
+                job["drafts"] = generate_drafts(brief, channels=channels)
+
+        job["thread"] = threading.Thread(target=work, daemon=True)
+        self._job = job
+        self.generate_btn.setEnabled(False)
+        self.generate_btn.setText("Generating…")
+        job["thread"].start()
+        self._poll.start()
+
+    def _poll_job(self) -> None:
+        job = self._job
+        if job is None or job["thread"].is_alive():
+            return
+        self._poll.stop()
+        self._job = None
+        self.generate_btn.setEnabled(True)
+        self.generate_btn.setText("Generate Drafts")
+        if "drafts" not in job:
+            QMessageBox.warning(self, "Generation failed", "No drafts were produced.")
+            return
+        self._finish(job)
+
+    @staticmethod
+    def _label_ai_drafts(
+        brief: Brief, drafts: List[DraftItem], provider: Optional[str]
+    ) -> List[str]:
+        """Credit AI-written drafts; return channels that used the template.
+
+        The core falls back to the template silently, so compare against it.
+        """
+        template = {
+            d.channel: (d.revisions[0].body, d.revisions[0].subject)
+            for d in generate_drafts(brief, channels=[d.channel for d in drafts])
+        }
+        fallback = []
+        for draft in drafts:
+            revision = draft.revisions[0]
+            copy = (revision.body, revision.subject)
+            if provider is None or copy == template[draft.channel]:
+                fallback.append(draft.channel)
+            else:
+                revision.author = f"ai:{provider}"
+                revision.note = f"Initial draft generated via {provider}"
+        return fallback
+
+    def _finish(self, job: dict) -> None:
+        """Save the brief and enqueue drafts into the workspace that asked."""
+        drafts: List[DraftItem] = job["drafts"]
+        notices = []
+        if job["ai"]:
+            fallback = self._label_ai_drafts(job["brief"], drafts, job["provider"])
+            if fallback:
+                notices.append(
+                    f"AI unavailable for {', '.join(fallback)}: local template used."
+                )
+        queue = job["queue"]
+        # A workspace reopened mid-generation has a newer queue for the same file.
+        if (
+            queue is not self._queue
+            and queue.workspace_path == self._queue.workspace_path
+        ):
+            queue = self._queue
+        elif queue is not self._queue:
+            notices.append(f"Saved to {queue.workspace_path}.")
+        try:
+            store = open_brief_store(queue)
+            store.save_brief(job["brief"])
+            store.save_brand(job["brief"].brand)
+        except STORE_ERRORS:
+            notices.append(
+                "Brief could not be saved: later revisions get basic checks only."
+            )
+        try:
+            queue.enqueue(drafts)
+        except OSError as exc:
+            QMessageBox.warning(self, "Save failed", str(exc))
+            return
+        self.last_notice = " ".join(notices)
+        self.drafts_generated.emit(len(drafts))

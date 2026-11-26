@@ -1,0 +1,60 @@
+"""Qt application entrypoint for PlumbStudio."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Optional, Sequence
+
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+# Absolute imports: PyInstaller runs this file as a top-level script.
+from plumbstudio.queue import DEFAULT_WORKSPACE
+from plumbstudio.ui.icons import app_icon
+from plumbstudio.ui.main_window import PlumbStudioMainWindow
+from plumbstudio.ui.theme import apply_theme
+
+
+def resolve_workspace(explicit: Optional[str] = None) -> Path:
+    """Pick the workspace file for this launch.
+
+    An explicit ``--workspace`` wins. A packaged executable has no meaningful
+    working directory, so it stores its workspace under the user's home.
+    """
+    if explicit:
+        return Path(explicit)
+    local = Path(DEFAULT_WORKSPACE)
+    if getattr(sys, "frozen", False) and not local.exists():
+        return Path.home() / DEFAULT_WORKSPACE
+    return local
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Launch the desktop app. ``argv`` excludes the program name."""
+    parser = argparse.ArgumentParser(prog="plumbstudio-gui")
+    parser.add_argument("--workspace", help="Path to the workspace JSON file")
+    args, qt_args = parser.parse_known_args(
+        list(argv) if argv is not None else sys.argv[1:]
+    )
+
+    app = QApplication.instance() or QApplication(["plumbstudio", *qt_args])
+    app.setApplicationName("PlumbStudio")
+    app.setApplicationVersion("1.0.0")
+    app.setWindowIcon(app_icon())
+    apply_theme(app, "dark")
+
+    workspace = resolve_workspace(args.workspace)
+    try:
+        window = PlumbStudioMainWindow(workspace_path=str(workspace))
+    except Exception as exc:  # unreadable or corrupt workspace files
+        QMessageBox.critical(
+            None, "PlumbStudio", f"Could not open workspace {workspace}:\n{exc}"
+        )
+        return 1
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

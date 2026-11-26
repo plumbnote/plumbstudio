@@ -1,0 +1,290 @@
+"""PlumbStudio main application window."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QStatusBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from plumbstudio.queue import EditorialQueue, DEFAULT_WORKSPACE
+from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
+from plumbstudio.ui.draft_composer import DraftComposerWidget
+from plumbstudio.ui.icons import app_icon, nav_icon
+from plumbstudio.ui.schedule_board import ScheduleBoardWidget
+from plumbstudio.ui.theme import apply_theme, status_pill_colors
+
+NAV_PAGES = (
+    ("Brief & Brand", "brief"),
+    ("Drafts & Review", "drafts"),
+    ("Schedule & Delivery", "schedule"),
+)
+
+
+def _schedules_path_for(workspace_path: Path) -> Path:
+    if workspace_path.name == "workspace.json":
+        return workspace_path.with_name("schedules.json")
+    return workspace_path.with_name(f"{workspace_path.stem}.schedules.json")
+
+
+def _check_workspace_file(path: Path) -> None:
+    """Refuse to open some other JSON file, which saving would overwrite."""
+    if not path.exists():
+        return
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("drafts"), dict):
+        raise ValueError(f"{path.name} is not a PlumbStudio workspace file.")
+
+
+class PlumbStudioMainWindow(QMainWindow):
+    """Shell with navigation, workspace selection, and themed views."""
+
+    def __init__(
+        self,
+        workspace_path: Optional[str] = None,
+        theme_mode: str = "dark",
+    ) -> None:
+        super().__init__()
+        self._theme_mode = theme_mode
+        self._workspace_path = Path(workspace_path or DEFAULT_WORKSPACE)
+        self._queue, self._scheduler = self._load_workspace(self._workspace_path)
+
+        self.setWindowTitle("PlumbStudio 1.0.0")
+        self.setWindowIcon(app_icon())
+        self.resize(1280, 820)
+
+        self.stack = QStackedWidget()
+        self.brief_view = BriefWorkspaceWidget(self._queue)
+        self.draft_view = DraftComposerWidget(self._queue, theme_mode=self._theme_mode)
+        self.schedule_view = ScheduleBoardWidget(self._queue, self._scheduler)
+        self.schedule_view.set_theme_mode(self._theme_mode)
+        for view in (self.brief_view, self.draft_view, self.schedule_view):
+            self.stack.addWidget(view)
+
+        self.nav_list = QListWidget()
+        self.nav_list.setObjectName("navList")
+        self.nav_list.setIconSize(QSize(20, 20))
+        for label, _icon in NAV_PAGES:
+            item = QListWidgetItem(label)
+            item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            self.nav_list.addItem(item)
+        self.nav_list.setCurrentRow(0)
+        self._apply_nav_icons()
+
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(230)
+        side_layout = QVBoxLayout(sidebar)
+        logo = QLabel()
+        logo.setPixmap(app_icon().pixmap(28, 28))
+        title = QLabel("PlumbStudio")
+        title.setObjectName("appTitle")
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(10, 10, 10, 10)
+        title_row.addWidget(logo)
+        title_row.addWidget(title)
+        title_row.addStretch()
+        side_layout.addLayout(title_row)
+        side_layout.addWidget(self.nav_list, stretch=1)
+        theme_button = QPushButton("Toggle dark / light")
+        theme_button.setObjectName("secondaryButton")
+        theme_button.clicked.connect(lambda _checked=False: self._toggle_theme())
+        side_layout.addWidget(theme_button)
+
+        body = QWidget()
+        body_layout = QHBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.addWidget(sidebar)
+        body_layout.addWidget(self.stack, stretch=1)
+        self.setCentralWidget(body)
+
+        self.status_label = QLabel()
+        self.status_label.setObjectName("statusPill")
+        status = QStatusBar()
+        status.addPermanentWidget(self.status_label)
+        self.setStatusBar(status)
+
+        self._build_menus()
+
+        self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.brief_view.drafts_generated.connect(self._on_drafts_generated)
+        self.schedule_view.status_message.connect(self._show_message)
+        self.draft_view.draft_updated.connect(self._on_draft_updated)
+        self.schedule_view.schedules_changed.connect(self._on_schedules_changed)
+
+        self._update_status()
+
+    def _build_menus(self) -> None:
+        file_menu = self.menuBar().addMenu("&File")
+        for text, shortcut, slot in (
+            ("New workspace…", QKeySequence.New, self._new_workspace),
+            ("Open workspace…", QKeySequence.Open, self._pick_workspace),
+            ("Reload from disk", QKeySequence(Qt.Key_F5), self._reload_workspace),
+            ("Quit", QKeySequence("Ctrl+Q"), self.close),
+        ):
+            action = QAction(text, self)
+            action.setShortcut(shortcut)
+            action.triggered.connect(lambda _checked=False, fn=slot: fn())
+            file_menu.addAction(action)
+
+        view_menu = self.menuBar().addMenu("&View")
+        for index, (label, _icon) in enumerate(NAV_PAGES):
+            action = QAction(label.replace("&", "&&"), self)
+            action.setShortcut(QKeySequence(f"Ctrl+{index + 1}"))
+            action.triggered.connect(
+                lambda _checked=False, row=index: self.nav_list.setCurrentRow(row)
+            )
+            view_menu.addAction(action)
+        view_menu.addSeparator()
+        theme_action = QAction("Toggle Dark/Light", self)
+        theme_action.setObjectName("themeToggleAction")
+        theme_action.setShortcut(QKeySequence("Ctrl+T"))
+        theme_action.triggered.connect(lambda _checked=False: self._toggle_theme())
+        view_menu.addAction(theme_action)
+
+    @property
+    def queue(self) -> EditorialQueue:
+        return self._queue
+
+    @property
+    def scheduler(self) -> LocalSchedulingAdapter:
+        return self._scheduler
+
+    @property
+    def theme_mode(self) -> str:
+        return self._theme_mode
+
+    @property
+    def workspace_path(self) -> Path:
+        return self._workspace_path
+
+    @staticmethod
+    def _load_workspace(path: Path):
+        _check_workspace_file(path)
+        queue = EditorialQueue(str(path))
+        scheduler = LocalSchedulingAdapter(str(_schedules_path_for(path)))
+        return queue, scheduler
+
+    def set_workspace_path(self, path: str | Path) -> None:
+        """Switch workspaces. Raises, leaving the current one open, if unreadable."""
+        path = Path(path)
+        queue, scheduler = self._load_workspace(path)
+        self._workspace_path = path
+        self._queue, self._scheduler = queue, scheduler
+        self.brief_view.set_queue(queue)
+        self.draft_view.set_queue(queue)
+        self.schedule_view.set_context(queue, scheduler)
+        self._update_status()
+
+    def open_workspace(self, path: str | Path) -> bool:
+        """Interactive workspace switch: confirms unsaved edits, reports errors."""
+        if not self.draft_view.confirm_discard():
+            return False
+        try:
+            self.set_workspace_path(path)
+        except Exception as exc:  # unreadable or corrupt workspace files
+            QMessageBox.warning(self, "Open workspace failed", str(exc))
+            return False
+        return True
+
+    def apply_theme_mode(self, mode: str) -> None:
+        self._theme_mode = mode
+        instance = QApplication.instance()
+        if instance is not None:
+            apply_theme(instance, mode)  # type: ignore[arg-type]
+        self._apply_nav_icons()
+        self.draft_view.set_theme_mode(mode)
+        self.schedule_view.set_theme_mode(mode)
+        self._update_status()
+
+    def _apply_nav_icons(self) -> None:
+        color = "#c5c9d0" if self._theme_mode == "dark" else "#374151"
+        for row, (_label, name) in enumerate(NAV_PAGES):
+            self.nav_list.item(row).setIcon(nav_icon(name, color))
+
+    def _toggle_theme(self) -> None:
+        self.apply_theme_mode("light" if self._theme_mode == "dark" else "dark")
+
+    def _pick_workspace(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open workspace",
+            str(self._workspace_path.parent),
+            "Workspace JSON (*.json)",
+        )
+        if path:
+            self.open_workspace(path)
+
+    def _new_workspace(self) -> None:
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Choose a folder for the new workspace",
+            str(self._workspace_path.parent),
+        )
+        if folder:
+            # An existing workspace in that folder is opened, not replaced.
+            self.open_workspace(Path(folder) / "workspace.json")
+
+    def _reload_workspace(self) -> None:
+        self.open_workspace(self._workspace_path)
+
+    def _on_drafts_generated(self, count: int) -> None:
+        self.draft_view.refresh_channel_filter()
+        self.draft_view.refresh_queue_list()
+        self.schedule_view.refresh()
+        self.nav_list.setCurrentRow(1)
+        message = f"Enqueued {count} draft(s) for review."
+        if self.brief_view.last_notice:
+            message = f"{message} {self.brief_view.last_notice}"
+        self._show_message(message)
+
+    def _on_draft_updated(self, _draft_id: str) -> None:
+        self.schedule_view.refresh()
+        self._update_status()
+
+    def _on_schedules_changed(self) -> None:
+        self.draft_view.refresh_queue_list()
+        self._update_status()
+
+    def _show_message(self, message: str) -> None:
+        self.statusBar().showMessage(message, 10000)
+        self._update_status()
+
+    def _update_status(self) -> None:
+        colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
+        drafts = len(self._queue.list_drafts())
+        scheduled = len(self._scheduler.list_schedules(status="scheduled"))
+        delivered = len(self._scheduler.list_schedules(status="delivered"))
+        self.status_label.setText(
+            f"Workspace: {self._workspace_path.name} · "
+            f"{drafts} drafts · {scheduled} scheduled · {delivered} delivered"
+        )
+        self.status_label.setToolTip(str(self._workspace_path.resolve()))
+        self.status_label.setStyleSheet(
+            f"background: {colors['accent_bg']}; color: {colors['accent_fg']};"
+        )
+
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        if self.draft_view.confirm_discard():
+            event.accept()
+        else:
+            event.ignore()

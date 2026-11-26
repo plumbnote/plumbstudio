@@ -1,10 +1,11 @@
 """Scheduling adapters for delivering approved drafts."""
 
+import csv
 import json
 from abc import ABC, abstractmethod
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Union
 
 from .models import DraftItem, ScheduleRecord
 from .queue import EditorialQueue
@@ -164,6 +165,38 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         if status:
             result = [s for s in result if s.status == status]
         return result
+
+    def export_csv(self, path: str | Path) -> Path:
+        """Export schedule and delivery history to a CSV file."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fieldnames = [
+            "schedule_id",
+            "draft_id",
+            "channel",
+            "revision",
+            "scheduled_for",
+            "adapter",
+            "status",
+            "delivered_at",
+            "receipt",
+            "error",
+        ]
+        with open(target, "w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            for schedule in self.schedules.values():
+                writer.writerow(schedule.to_dict())
+        return target
+
+    def export_json(self, path: str | Path) -> Path:
+        """Export schedule and delivery history to a JSON file."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"schedules": [s.to_dict() for s in self.schedules.values()]}
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        return target
 
     def save(self) -> None:
         """Save schedules to workspace file."""
