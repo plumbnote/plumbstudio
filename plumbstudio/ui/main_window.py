@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QByteArray, QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -25,9 +25,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
 from plumbstudio.queue import EditorialQueue, DEFAULT_WORKSPACE
 from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.settings_sync import default_settings_path, load_shared_theme, save_shared_theme
 from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
+from plumbstudio.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from plumbstudio.ui.draft_composer import DraftComposerWidget
 from plumbstudio.ui.icons import app_icon, nav_icon
 from plumbstudio.ui.schedule_board import ScheduleBoardWidget
@@ -63,11 +66,20 @@ class PlumbStudioMainWindow(QMainWindow):
     def __init__(
         self,
         workspace_path: Optional[str] = None,
-        theme_mode: str = "dark",
+        theme_mode: Optional[str] = None,
         providers_path: Optional[str | Path] = None,
+        settings_path: Optional[str | Path] = None,
+        ui_state_path: Optional[str | Path] = None,
     ) -> None:
         super().__init__()
-        self._theme_mode = theme_mode
+        self._settings_path = (
+            Path(settings_path)
+            if settings_path is not None
+            else default_settings_path()
+        )
+        self._ui_state_path = Path(ui_state_path) if ui_state_path is not None else None
+        resolved_theme = theme_mode or load_shared_theme(self._settings_path) or "dark"
+        self._theme_mode = resolved_theme
         self._workspace_path = Path(workspace_path or DEFAULT_WORKSPACE)
         self._queue, self._scheduler = self._load_workspace(self._workspace_path)
 
@@ -85,7 +97,9 @@ class PlumbStudioMainWindow(QMainWindow):
         self.schedule_view = ScheduleBoardWidget(self._queue, self._scheduler)
         self.schedule_view.set_theme_mode(self._theme_mode)
         self.settings_view = SettingsWidget(
-            providers_path=providers_path, theme_mode=self._theme_mode
+            providers_path=providers_path,
+            theme_mode=self._theme_mode,
+            settings_path=self._settings_path,
         )
         for view in (
             self.brief_view,
@@ -156,8 +170,11 @@ class PlumbStudioMainWindow(QMainWindow):
         self.settings_view.preferred_provider_changed.connect(
             self.brief_view.select_provider
         )
-        self.settings_view.theme_requested.connect(self.apply_theme_mode)
+        self.settings_view.theme_requested.connect(
+            lambda mode: self.apply_theme_mode(mode, persist_shared=True)
+        )
 
+        self.restore_ui_state()
         self._update_status()
 
     def _build_menus(self) -> None:
@@ -166,6 +183,8 @@ class PlumbStudioMainWindow(QMainWindow):
             ("New workspace…", QKeySequence.New, self._new_workspace),
             ("Open workspace…", QKeySequence.Open, self._pick_workspace),
             ("Reload from disk", QKeySequence(Qt.Key_F5), self._reload_workspace),
+            ("Export campaign as Markdown…", QKeySequence("Ctrl+Shift+M"), self._export_campaign_markdown_dialog),
+            ("Export campaign as HTML…", QKeySequence("Ctrl+Shift+H"), self._export_campaign_html_dialog),
             ("Quit", QKeySequence("Ctrl+Q"), self.close),
         ):
             action = QAction(text, self)
@@ -174,6 +193,12 @@ class PlumbStudioMainWindow(QMainWindow):
             file_menu.addAction(action)
 
         view_menu = self.menuBar().addMenu("&View")
+        palette_action = QAction("Command Palette…", self)
+        palette_action.setObjectName("commandPaletteAction")
+        palette_action.setShortcut(QKeySequence("Ctrl+K"))
+        palette_action.triggered.connect(lambda _checked=False: self.open_command_palette())
+        view_menu.addAction(palette_action)
+        view_menu.addSeparator()
         for index, (label, _icon) in enumerate(NAV_PAGES):
             action = QAction(label.replace("&", "&&"), self)
             action.setShortcut(QKeySequence(f"Ctrl+{index + 1}"))
@@ -233,7 +258,7 @@ class PlumbStudioMainWindow(QMainWindow):
             return False
         return True
 
-    def apply_theme_mode(self, mode: str) -> None:
+    def apply_theme_mode(self, mode: str, persist_shared: bool = False) -> None:
         self._theme_mode = mode
         instance = QApplication.instance()
         if instance is not None:
@@ -242,6 +267,11 @@ class PlumbStudioMainWindow(QMainWindow):
         self.draft_view.set_theme_mode(mode)
         self.schedule_view.set_theme_mode(mode)
         self.settings_view.set_theme_mode(mode)
+        if persist_shared:
+            try:
+                save_shared_theme(mode, self._settings_path)
+            except OSError:
+                pass
         self._update_status()
 
     def _apply_nav_icons(self) -> None:
@@ -250,7 +280,156 @@ class PlumbStudioMainWindow(QMainWindow):
             self.nav_list.item(row).setIcon(nav_icon(name, color))
 
     def _toggle_theme(self) -> None:
-        self.apply_theme_mode("light" if self._theme_mode == "dark" else "dark")
+        self.apply_theme_mode(
+            "light" if self._theme_mode == "dark" else "dark",
+            persist_shared=True,
+        )
+
+    def _qsettings(self) -> QSettings:
+        if self._ui_state_path is not None:
+            self._ui_state_path.parent.mkdir(parents=True, exist_ok=True)
+            return QSettings(str(self._ui_state_path), QSettings.IniFormat)
+        return QSettings("Plumbnote", "PlumbStudio")
+
+    def save_ui_state(self) -> None:
+        """Persist window geometry and splitter sizes across launches."""
+        store = self._qsettings()
+        store.setValue("window/geometry", self.saveGeometry())
+        store.setValue("drafts/main_splitter", self.draft_view.main_splitter.saveState())
+        store.setValue("drafts/review_splitter", self.draft_view.review_splitter.saveState())
+        store.sync()
+
+    def restore_ui_state(self) -> None:
+        """Restore saved window geometry and splitter sizes if present."""
+        store = self._qsettings()
+        geom = store.value("window/geometry")
+        if isinstance(geom, QByteArray) and not geom.isEmpty():
+            self.restoreGeometry(geom)
+        main_sp = store.value("drafts/main_splitter")
+        if isinstance(main_sp, QByteArray) and not main_sp.isEmpty():
+            self.draft_view.main_splitter.restoreState(main_sp)
+        rev_sp = store.value("drafts/review_splitter")
+        if isinstance(rev_sp, QByteArray) and not rev_sp.isEmpty():
+            self.draft_view.review_splitter.restoreState(rev_sp)
+
+    def build_palette_commands(self) -> list[PaletteCommand]:
+        """Return commands exposed in the Ctrl+K Command Palette."""
+        return [
+            PaletteCommand(
+                "nav.brief",
+                "Go to Brief & Brand",
+                "Edit product brief, brand voice, and generate drafts",
+                lambda: self.nav_list.setCurrentRow(0),
+                "Ctrl+1",
+            ),
+            PaletteCommand(
+                "nav.drafts",
+                "Go to Drafts & Review",
+                "Compare channel drafts, revision diffs, and approve copy",
+                lambda: self.nav_list.setCurrentRow(1),
+                "Ctrl+2",
+            ),
+            PaletteCommand(
+                "nav.schedule",
+                "Go to Schedule & Delivery",
+                "Schedule approved drafts and run due deliveries",
+                lambda: self.nav_list.setCurrentRow(2),
+                "Ctrl+3",
+            ),
+            PaletteCommand(
+                "nav.settings",
+                "Go to Settings & Providers",
+                "Inspect live PlumbCenter providers and preferences",
+                lambda: self.nav_list.setCurrentRow(3),
+                "Ctrl+4",
+            ),
+            PaletteCommand(
+                "theme.toggle",
+                "Toggle Dark / Light Theme",
+                "Switch color theme and sync ~/.plumbnote/settings.json",
+                self._toggle_theme,
+                "Ctrl+T",
+            ),
+            PaletteCommand(
+                "providers.reload",
+                "Reload PlumbCenter Providers",
+                "Re-read ~/.plumbnote/providers.json immediately",
+                lambda: self.settings_view.reload_providers(),
+            ),
+            PaletteCommand(
+                "export.markdown",
+                "Export Campaign as Markdown",
+                "Save all drafts, compliance checks, and schedules to .md",
+                self._export_campaign_markdown_dialog,
+                "Ctrl+Shift+M",
+            ),
+            PaletteCommand(
+                "export.html",
+                "Export Campaign as HTML",
+                "Save a self-contained HTML campaign report",
+                self._export_campaign_html_dialog,
+                "Ctrl+Shift+H",
+            ),
+            PaletteCommand(
+                "workspace.open",
+                "Open Workspace…",
+                "Switch to another local PlumbStudio workspace.json",
+                self._pick_workspace,
+                "Ctrl+O",
+            ),
+            PaletteCommand(
+                "workspace.reload",
+                "Reload Workspace from Disk",
+                "Refresh drafts and schedules from the current workspace",
+                self._reload_workspace,
+                "F5",
+            ),
+        ]
+
+    def create_command_palette(self) -> CommandPaletteDialog:
+        return CommandPaletteDialog(self.build_palette_commands(), parent=self)
+
+    def open_command_palette(self) -> int:
+        dialog = self.create_command_palette()
+        return dialog.exec()
+
+    def export_campaign_markdown_to(self, path: str | Path) -> Path:
+        out = write_campaign_markdown(
+            path,
+            self._queue.list_drafts(),
+            schedules=self._scheduler.list_schedules(),
+        )
+        self._show_message(f"Exported Markdown campaign to {out.name}.")
+        return out
+
+    def export_campaign_html_to(self, path: str | Path) -> Path:
+        out = write_campaign_html(
+            path,
+            self._queue.list_drafts(),
+            schedules=self._scheduler.list_schedules(),
+        )
+        self._show_message(f"Exported HTML campaign to {out.name}.")
+        return out
+
+    def _export_campaign_markdown_dialog(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export campaign as Markdown", "campaign.md", "Markdown (*.md)"
+        )
+        if path:
+            try:
+                self.export_campaign_markdown_to(path)
+            except OSError as exc:
+                QMessageBox.warning(self, "Export failed", str(exc))
+
+    def _export_campaign_html_dialog(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export campaign as HTML", "campaign.html", "HTML (*.html)"
+        )
+        if path:
+            try:
+                self.export_campaign_html_to(path)
+            except OSError as exc:
+                QMessageBox.warning(self, "Export failed", str(exc))
 
     def _pick_workspace(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -321,6 +500,7 @@ class PlumbStudioMainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         if self.draft_view.confirm_discard():
+            self.save_ui_state()
             event.accept()
         else:
             event.ignore()

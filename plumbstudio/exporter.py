@@ -1,0 +1,220 @@
+"""Campaign export helpers for Markdown and self-contained HTML."""
+
+from __future__ import annotations
+
+import html
+from pathlib import Path
+from typing import Iterable, List, Optional
+
+from .models import DraftItem, ScheduleRecord
+
+
+def export_campaign_markdown(
+    drafts: Iterable[DraftItem],
+    schedules: Optional[Iterable[ScheduleRecord]] = None,
+    title: str = "PlumbStudio Campaign Export",
+) -> str:
+    """Render drafts, guideline compliance, and schedules as clean Markdown."""
+    draft_list: List[DraftItem] = list(drafts)
+    schedule_list: List[ScheduleRecord] = list(schedules or [])
+
+    lines: List[str] = [f"# {title}", ""]
+    lines.append(
+        f"**Drafts:** {len(draft_list)} | **Schedules:** {len(schedule_list)}"
+    )
+    lines.append("")
+
+    if not draft_list:
+        lines.append("_No drafts in workspace._")
+        lines.append("")
+    else:
+        lines.append("## Channel Drafts")
+        lines.append("")
+        for draft in draft_list:
+            rev = draft.latest_revision
+            status_label = draft.status.replace("_", " ").title()
+            lines.append(f"### {draft.channel} (`{draft.draft_id}`) — {status_label}")
+            lines.append("")
+            if rev is None:
+                lines.append("_No revisions yet._")
+                lines.append("")
+                continue
+            lines.append(
+                f"- **Revision:** v{rev.version} by `{rev.author or 'unknown'}`"
+            )
+            if draft.approved_revision is not None:
+                lines.append(
+                    f"- **Approved:** v{draft.approved_revision} by `{draft.approved_by or 'reviewer'}`"
+                )
+            if rev.subject:
+                lines.append(f"- **Subject:** {rev.subject}")
+            lines.append("")
+            lines.append(rev.body)
+            lines.append("")
+            if rev.checks:
+                lines.append("**Guideline Checks:**")
+                for chk in rev.checks:
+                    badge = "PASS" if chk.passed else "FAIL"
+                    lines.append(f"- [{badge}] `{chk.rule}`: {chk.detail}")
+                lines.append("")
+
+    if schedule_list:
+        lines.append("## Delivery Schedule")
+        lines.append("")
+        lines.append("| Schedule ID | Draft | Channel | Rev | Scheduled For | Status | Delivered At |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+        for rec in schedule_list:
+            lines.append(
+                f"| `{rec.schedule_id}` | `{rec.draft_id}` | {rec.channel} | v{rec.revision} | "
+                f"{rec.scheduled_for} | {rec.status} | {rec.delivered_at or ''} |"
+            )
+        lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def export_campaign_html(
+    drafts: Iterable[DraftItem],
+    schedules: Optional[Iterable[ScheduleRecord]] = None,
+    title: str = "PlumbStudio Campaign Export",
+) -> str:
+    """Render drafts, guideline compliance, and schedules as self-contained HTML."""
+    draft_list: List[DraftItem] = list(drafts)
+    schedule_list: List[ScheduleRecord] = list(schedules or [])
+    esc = html.escape
+
+    cards: List[str] = []
+    for draft in draft_list:
+        rev = draft.latest_revision
+        status_cls = f"status-{esc(draft.status)}"
+        status_text = esc(draft.status.replace("_", " ").title())
+        body_html = "<p><em>No revisions yet.</em></p>"
+        meta_html = ""
+        checks_html = ""
+        if rev is not None:
+            meta_parts = [f"v{rev.version} by {esc(rev.author or 'unknown')}"]
+            if draft.approved_revision is not None:
+                meta_parts.append(
+                    f"Approved v{draft.approved_revision} by {esc(draft.approved_by or 'reviewer')}"
+                )
+            meta_html = f"<div class='meta'>{' · '.join(meta_parts)}</div>"
+            subject_html = (
+                f"<div class='subject'><strong>Subject:</strong> {esc(rev.subject)}</div>"
+                if rev.subject
+                else ""
+            )
+            body_html = f"{subject_html}<pre class='copy'>{esc(rev.body)}</pre>"
+            if rev.checks:
+                items = []
+                for chk in rev.checks:
+                    cls = "pass" if chk.passed else "fail"
+                    badge = "PASS" if chk.passed else "FAIL"
+                    items.append(
+                        f"<li class='{cls}'><strong>{badge}</strong> "
+                        f"<code>{esc(chk.rule)}</code>: {esc(chk.detail)}</li>"
+                    )
+                checks_html = f"<ul class='checks'>{''.join(items)}</ul>"
+
+        cards.append(
+            f"<section class='card'>"
+            f"<header><h2>{esc(draft.channel)} <code>{esc(draft.draft_id)}</code></h2>"
+            f"<span class='pill {status_cls}'>{status_text}</span></header>"
+            f"{meta_html}{body_html}{checks_html}"
+            f"</section>"
+        )
+
+    schedule_rows = ""
+    if schedule_list:
+        rows = []
+        for rec in schedule_list:
+            rows.append(
+                "<tr>"
+                f"<td><code>{esc(rec.schedule_id)}</code></td>"
+                f"<td><code>{esc(rec.draft_id)}</code></td>"
+                f"<td>{esc(rec.channel)}</td>"
+                f"<td>v{rec.revision}</td>"
+                f"<td>{esc(rec.scheduled_for)}</td>"
+                f"<td>{esc(rec.status)}</td>"
+                f"<td>{esc(rec.delivered_at or '')}</td>"
+                "</tr>"
+            )
+        schedule_rows = (
+            "<h2>Delivery Schedule</h2>"
+            "<table><thead><tr>"
+            "<th>Schedule ID</th><th>Draft</th><th>Channel</th><th>Rev</th>"
+            "<th>Scheduled For</th><th>Status</th><th>Delivered At</th>"
+            "</tr></thead><tbody>"
+            + "".join(rows)
+            + "</tbody></table>"
+        )
+
+    drafts_section = (
+        "".join(cards) if cards else "<p><em>No drafts in workspace.</em></p>"
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{esc(title)}</title>
+  <style>
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 2rem auto; max-width: 960px; padding: 0 1rem; color: #1f2937; background: #f9fafb; }}
+    h1 {{ margin-bottom: 0.25rem; }}
+    .summary {{ color: #4b5563; margin-bottom: 1.5rem; }}
+    .card {{ background: #ffffff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }}
+    .card header {{ display: flex; justify-content: space-between; align-items: center; gap: 1rem; }}
+    .card h2 {{ margin: 0; font-size: 1.1rem; }}
+    .meta {{ color: #6b7280; font-size: 0.9rem; margin: 0.4rem 0 0.75rem; }}
+    .subject {{ margin-bottom: 0.5rem; }}
+    .copy {{ background: #f3f4f6; padding: 0.75rem; border-radius: 6px; white-space: pre-wrap; font-family: inherit; }}
+    .pill {{ padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #e5e7eb; }}
+    .status-approved, .status-delivered {{ background: #dcfce7; color: #166534; }}
+    .status-changes_requested {{ background: #fee2e2; color: #991b1b; }}
+    .status-scheduled {{ background: #dbeafe; color: #1e40af; }}
+    .checks {{ list-style: none; padding-left: 0; margin: 0.75rem 0 0; font-size: 0.9rem; }}
+    .checks li.pass strong {{ color: #15803d; }}
+    .checks li.fail strong {{ color: #b91c1c; }}
+    table {{ width: 100%; border-collapse: collapse; background: #ffffff; border: 1px solid #e5e7eb; }}
+    th, td {{ text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid #e5e7eb; font-size: 0.9rem; }}
+    th {{ background: #f3f4f6; }}
+  </style>
+</head>
+<body>
+  <h1>{esc(title)}</h1>
+  <div class="summary">Drafts: {len(draft_list)} &middot; Schedules: {len(schedule_list)}</div>
+  {drafts_section}
+  {schedule_rows}
+</body>
+</html>
+"""
+
+
+def write_campaign_markdown(
+    path: str | Path,
+    drafts: Iterable[DraftItem],
+    schedules: Optional[Iterable[ScheduleRecord]] = None,
+    title: str = "PlumbStudio Campaign Export",
+) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        export_campaign_markdown(drafts, schedules=schedules, title=title),
+        encoding="utf-8",
+    )
+    return target
+
+
+def write_campaign_html(
+    path: str | Path,
+    drafts: Iterable[DraftItem],
+    schedules: Optional[Iterable[ScheduleRecord]] = None,
+    title: str = "PlumbStudio Campaign Export",
+) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        export_campaign_html(drafts, schedules=schedules, title=title),
+        encoding="utf-8",
+    )
+    return target

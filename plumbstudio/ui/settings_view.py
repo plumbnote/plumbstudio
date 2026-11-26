@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbstudio import providers
+from plumbstudio import providers, settings_sync
 from plumbstudio.ui.theme import status_pill_colors
 
 
@@ -38,12 +38,18 @@ class SettingsWidget(QWidget):
         providers_path: Optional[str | Path] = None,
         theme_mode: str = "dark",
         parent: Optional[QWidget] = None,
+        settings_path: Optional[str | Path] = None,
     ) -> None:
         super().__init__(parent)
         self._providers_path = (
             Path(providers_path)
             if providers_path is not None
             else providers.default_providers_path()
+        )
+        self._settings_path = (
+            Path(settings_path)
+            if settings_path is not None
+            else settings_sync.default_settings_path()
         )
         self._theme_mode = theme_mode
         self.setObjectName("settingsView")
@@ -148,8 +154,8 @@ class SettingsWidget(QWidget):
 
         # -- Live filesystem watcher ---------------------------------------
         self._watcher = QFileSystemWatcher(self)
-        self._watcher.fileChanged.connect(lambda _p: self.reload_providers())
-        self._watcher.directoryChanged.connect(lambda _p: self.reload_providers())
+        self._watcher.fileChanged.connect(self._on_watched_change)
+        self._watcher.directoryChanged.connect(self._on_watched_change)
         self._configure_watcher()
 
         # -- Signals -------------------------------------------------------
@@ -188,10 +194,28 @@ class SettingsWidget(QWidget):
         watched_dirs = self._watcher.directories()
         if watched_dirs:
             self._watcher.removePaths(watched_dirs)
-        if self._providers_path.exists():
-            self._watcher.addPath(str(self._providers_path))
-        if self._providers_path.parent.exists():
-            self._watcher.addPath(str(self._providers_path.parent))
+        for file_path in (self._providers_path, self._settings_path):
+            if file_path.exists():
+                self._watcher.addPath(str(file_path))
+        for dir_path in {self._providers_path.parent, self._settings_path.parent}:
+            if dir_path.exists():
+                self._watcher.addPath(str(dir_path))
+
+    def _on_watched_change(self, changed_path: str) -> None:
+        self._configure_watcher()
+        changed = Path(changed_path)
+        if changed == self._settings_path or changed == self._settings_path.parent:
+            self.sync_shared_theme()
+        if changed == self._providers_path or changed == self._providers_path.parent:
+            self.reload_providers()
+
+    def sync_shared_theme(self) -> Optional[str]:
+        """Read ~/.plumbnote/settings.json and emit theme_requested if theme changed."""
+        shared_theme = settings_sync.load_shared_theme(self._settings_path)
+        if shared_theme and shared_theme != self._theme_mode:
+            self.set_theme_mode(shared_theme)
+            self.theme_requested.emit(shared_theme)
+        return shared_theme
 
     def _key_status(self, meta: dict) -> str:
         if not meta.get("needs_key", True) or meta.get("type") == "ollama":
