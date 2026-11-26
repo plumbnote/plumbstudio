@@ -308,8 +308,7 @@ class BriefWorkspaceWidget(QWidget):
             brand = open_brief_store(self._queue).load_brand()
         except STORE_ERRORS:
             return
-        if brand is not None:
-            self._apply_brand(brand)
+        self._apply_brand(brand if brand is not None else BrandGuidelines())
 
     def _load_json_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -441,6 +440,7 @@ class BriefWorkspaceWidget(QWidget):
         ):
             queue = self._queue
         elif queue is not self._queue:
+            queue = EditorialQueue(str(queue.workspace_path))
             notices.append(f"Saved to {queue.workspace_path}.")
         try:
             store = open_brief_store(queue)

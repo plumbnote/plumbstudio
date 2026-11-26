@@ -32,5 +32,8 @@ if (Test-Path "assets/logo.ico") {
 }
 
 python @pyinstallerArgs
+if ($LASTEXITCODE -ne 0) {
+    throw "PyInstaller build failed with exit code $LASTEXITCODE"
+}
 
 Write-Host "Build complete: dist\PlumbStudio\PlumbStudio.exe" -ForegroundColor Green
