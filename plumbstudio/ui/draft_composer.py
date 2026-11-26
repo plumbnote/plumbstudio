@@ -32,10 +32,12 @@ from PySide6.QtWidgets import (
 
 from plumbstudio.exporter import write_campaign_markdown
 from plumbstudio.generator import run_guideline_checks
+from plumbstudio.hygiene import apply_hygiene_fixes, validate_copy_hygiene
 from plumbstudio.models import DraftItem, GuidelineCheck, ScheduleRecord
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
 from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.ui.ab_comparator import ABVariantComparatorWidget
 from plumbstudio.ui.briefs import find_brief
 from plumbstudio.ui.scorecard_widget import CampaignScorecardWidget
 from plumbstudio.ui.theme import status_pill_colors
@@ -222,6 +224,21 @@ class DraftComposerWidget(QWidget):
         editor_layout.addWidget(QLabel("Body"))
         editor_layout.addWidget(self.body_input, 1)
         editor_layout.addWidget(self.length_label)
+
+        self.hygiene_status_label = QLabel("Hygiene: OK")
+        self.hygiene_status_label.setObjectName("draftHygieneStatus")
+        self.hygiene_status_label.setAccessibleName("Link, UTM, and length hygiene status")
+        self.hygiene_status_label.setWordWrap(True)
+        self.hygiene_fix_btn = QPushButton("Fix Links / UTM / Length")
+        self.hygiene_fix_btn.setObjectName("draftHygieneFixBtn")
+        self.hygiene_fix_btn.setAccessibleName("Apply one-click link, UTM, and length hygiene fixes")
+        self.hygiene_fix_btn.clicked.connect(
+            lambda _c=False: self.apply_one_click_hygiene_fix()
+        )
+        hygiene_row = QHBoxLayout()
+        hygiene_row.addWidget(self.hygiene_status_label, 1)
+        hygiene_row.addWidget(self.hygiene_fix_btn)
+        editor_layout.addLayout(hygiene_row)
         identity = QFormLayout()
         identity.addRow("Your name", self.author_input)
         identity.addRow("Note", self.note_input)
@@ -240,9 +257,13 @@ class DraftComposerWidget(QWidget):
         self.compare_layout = QHBoxLayout(compare_body)
         compare_page.setWidget(compare_body)
 
+        self.ab_comparator = ABVariantComparatorWidget()
+        self.ab_comparator.promote_requested.connect(self._promote_ab_variant)
+
         self.tabs = QTabWidget()
         self.tabs.addTab(editor_page, "Editor")
         self.tabs.addTab(compare_page, "Channels side by side")
+        self.tabs.addTab(self.ab_comparator, "A/B Variants")
 
         # Review column
         rev_box = QGroupBox("Revision diff")
@@ -485,6 +506,56 @@ class DraftComposerWidget(QWidget):
             except OSError as exc:
                 QMessageBox.warning(self, "Bulk export failed", str(exc))
 
+    def _promote_ab_variant(self, copy_text: str) -> None:
+        before = self.snapshot_editor_state()
+        self.body_input.setPlainText(copy_text)
+        self.record_draft_edit(before, "Promote A/B variant")
+        self.tabs.setCurrentIndex(0)
+        self.run_hygiene_check()
+
+    def run_hygiene_check(self) -> int:
+        """Validate current editor text for channel length, link/UTM, and whitespace hygiene."""
+        draft = self._selected_draft()
+        channel = draft.channel if draft else "Email"
+        brief = find_brief(self._queue, draft.brief_id) if draft else None
+        max_len = (
+            brief.brand.channel_max_lengths.get(channel)
+            if brief and brief.brand
+            else None
+        )
+        issues = validate_copy_hygiene(
+            self.body_input.toPlainText(), channel=channel, max_length=max_len
+        )
+        if not issues:
+            self.hygiene_status_label.setText("Hygiene: All link, UTM & length checks clean.")
+        else:
+            self.hygiene_status_label.setText(
+                f"Hygiene: {len(issues)} issue(s) — {issues[0].detail}"
+            )
+        return len(issues)
+
+    def apply_one_click_hygiene_fix(self) -> List[str]:
+        """Apply one-click hygiene fixes to current draft body with Undo/Redo support."""
+        draft = self._selected_draft()
+        channel = draft.channel if draft else "Email"
+        brief = find_brief(self._queue, draft.brief_id) if draft else None
+        max_len = (
+            brief.brand.channel_max_lengths.get(channel)
+            if brief and brief.brand
+            else None
+        )
+        before = self.snapshot_editor_state()
+        fixed, applied = apply_hygiene_fixes(
+            self.body_input.toPlainText(),
+            channel=channel,
+            max_length=max_len,
+        )
+        if applied:
+            self.body_input.setPlainText(fixed)
+            self.record_draft_edit(before, "One-click hygiene fix")
+        self.run_hygiene_check()
+        return applied
+
     def snapshot_editor_state(self) -> dict:
         """Capture current draft editor subject/body/note for undo/redo."""
         return {
@@ -680,6 +751,14 @@ class DraftComposerWidget(QWidget):
         if dirty:
             text += " · unsaved changes"
         self.length_label.setText(text)
+        self.run_hygiene_check()
+        draft = self._selected_draft()
+        if draft:
+            self.ab_comparator.set_context(
+                draft.channel,
+                find_brief(self._queue, draft.brief_id),
+                current_body=self.body_input.toPlainText(),
+            )
 
     # -- revisions, compare, compliance ------------------------------------
 

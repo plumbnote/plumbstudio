@@ -17,6 +17,8 @@ from .brief_store import BriefStore
 from .presets import BrandPreset, PresetManager, builtin_presets
 from .readability import ReadabilityStats, analyze_text
 from .scorecard import CampaignScorecard, compute_campaign_scorecard
+from .ab_variants import VariantScore, score_variant, compare_ab_variants
+from .hygiene import HygieneIssue, validate_copy_hygiene, apply_hygiene_fixes
 from .exporter import (
     export_campaign_html,
     export_campaign_markdown,
