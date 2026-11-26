@@ -51,7 +51,16 @@ def save_shared_theme(theme: str, path: Optional[str | Path] = None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     data = load_shared_settings(target)
     data["theme"] = normalized
+    payload = json.dumps(data, indent=2) + "\n"
     tmp = target.with_suffix(target.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(target)
+    tmp.write_text(payload, encoding="utf-8")
+    try:
+        tmp.replace(target)
+    except PermissionError:
+        # Windows QFileSystemWatcher or AV scanners can briefly lock target against os.replace
+        target.write_text(payload, encoding="utf-8")
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
     return target
