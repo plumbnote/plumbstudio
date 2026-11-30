@@ -1,29 +1,29 @@
-# PlumbStudio 1.0.0 Release Checklist
+# PlumbStudio Release Checklist
 
-Use this checklist before tagging and publishing a PlumbStudio `v1.0.0` release.
+Run through this before pushing a `vX.Y.Z` tag. The release workflow repeats the automated parts and refuses to publish if any fail.
 
-## 1. Automated Verification
-- [x] **Standalone demo preserved**: `python demo/run.py` exits `0` and matches the documented output in `README.md` (`git diff demo/` is empty).
-- [x] **Full unit & CLI suite**: `python -m unittest discover -s tests -v` passes with zero failures.
-- [x] **Headless Qt 6 GUI & packaging suite**: `QT_QPA_PLATFORM=offscreen python -m pytest -v` passes 100% (core, BriefStore, PlumbCenter providers, CLI, packaging artifacts, live provider sync, accessibility/High-DPI, and all 4 desktop views).
-- [x] **GitHub Actions CI**: Both `ubuntu-latest` and `windows-latest` matrix jobs are green on `main`.
+## 1. Version and notes
+- [ ] `plumbstudio/__init__.py` `__version__`, `pyproject.toml`, `packaging/version_info.txt`, `install.ps1`, `install.sh` and a `## [X.Y.Z]` heading in `CHANGELOG.md` all name the new version (`tests/test_packaging.py` enforces this).
+- [ ] The `CHANGELOG.md` entry has Added / Fixed / Changed sections written for users.
+- [ ] README screenshots are current: `python scripts/capture_screenshots.py`.
 
-## 2. Native Desktop App & UX Quality
-- [x] **Native Qt 6 (`PySide6-Essentials`)**: Zero webapps or localhost servers; native file dialogs (`QFileDialog`), Dark & Light QSS themes (`Ctrl+T`), and vector icons.
-- [x] **All 4 views verified**:
-  - Brief & Brand Workspace (`Ctrl+1`)
-  - Multi-Channel Draft Composer & Editorial Queue (`Ctrl+2`)
-  - Schedule & Delivery Board with Calendar & CSV/JSON Export (`Ctrl+3`)
-  - Settings & Live PlumbCenter Providers (`Ctrl+4`)
-- [x] **PlumbCenter provider contract**: Reads `~/.plumbnote/providers.json` with OS keyring / Windows DPAPI / environment variable secret resolution and automatic fallback to deterministic local templates when unconfigured or offline.
-- [x] **High-DPI & accessibility**: `PassThrough` scale factor rounding policy, keyboard shortcuts, and accessible names/descriptions on primary controls.
+## 2. Automated checks (local)
+- [ ] `python demo/run.py` prints the output shown in the README.
+- [ ] `QT_QPA_PLATFORM=offscreen python -m pytest` passes.
+- [ ] `.\packaging\build.ps1 -Clean` builds `dist\PlumbStudio\PlumbStudio.exe` and its smoke test passes (run it from `pwsh`, or from Windows PowerShell without `2>&1`).
+- [ ] `python -m build && python -m twine check dist/*` passes.
 
-## 3. Windows Packaging & Smoke Test
-- [x] **PyInstaller one-dir build**: `.\packaging\build.ps1 -Clean` produces `dist\PlumbStudio\PlumbStudio.exe` with multi-size icon (`packaging/plumbstudio.ico`) and version resource (`packaging/version_info.txt`, `1.0.0.0`).
-- [x] **Packaged executable smoke test**: `PlumbStudio.exe --smoke-test` initializes cleanly under `QT_QPA_PLATFORM=offscreen` and exits `0`.
+## 3. Continuous integration
+- [ ] CI is green on `main`: tests on Ubuntu (Python 3.9 and 3.13), Windows (3.11) and macOS (3.12), plus `install.sh` install / reinstall / uninstall / tampered-download checks on Ubuntu and macOS.
 
-## 4. Repository Hygiene & Legal
-- [x] **Version alignment**: `pyproject.toml`, `plumbstudio/__init__.py`, `packaging/version_info.txt`, and `CHANGELOG.md` all report `1.0.0`.
-- [x] **License**: MIT `LICENSE` present at repository root.
-- [x] **Security & privacy scrub**: No hardcoded secrets, API keys, or local user paths committed in tracked files; `.plumbstudio/`, `build/`, `dist/`, and `__pycache__/` excluded in `.gitignore`.
-- [x] **Branch & PR hygiene**: All release work merged to `main` via reviewed Pull Requests with green CI.
+## 4. Tag and publish
+- [ ] `git tag vX.Y.Z && git push origin vX.Y.Z`
+- [ ] The **Release** workflow builds the Windows zip, wheel and sdist, writes `SHA256SUMS.txt`, runs `install.ps1` (Windows) and `install.sh` (Ubuntu, macOS) against those exact files, then publishes the GitHub Release.
+- [ ] On a clean machine, the one-line commands from the README install the new version, and `plumbstudio --version` prints it.
+
+## 5. Optional: PyPI
+- [ ] `twine upload dist/*` with a PyPI API token (or set up Trusted Publishing for the release workflow).
+
+## 6. Repository hygiene
+- [ ] No secrets, API keys or personal paths in tracked files. `.plumbstudio/`, `build/`, `dist/` and caches are ignored.
+- [ ] `LICENSE`, `SECURITY.md` and `CONTRIBUTING.md` are present and current.
