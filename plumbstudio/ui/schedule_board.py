@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from plumbstudio.models import ScheduleRecord
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.ui.checklist_widget import PrePublishChecklistWidget
 from plumbstudio.ui.theme import status_pill_colors
 
 COLUMNS = ("When (UTC)", "Channel", "Draft", "Revision", "Status", "Schedule ID")
@@ -154,8 +155,11 @@ class ScheduleBoardWidget(QWidget):
         action_row.addWidget(self.export_json_btn)
         action_row.addWidget(self.export_csv_btn)
 
+        self.checklist_widget = PrePublishChecklistWidget(queue.workspace_path.parent)
+
         layout = QVBoxLayout(self)
         layout.addWidget(schedule_group)
+        layout.addWidget(self.checklist_widget)
         layout.addWidget(split, 1)
         layout.addLayout(action_row)
 
@@ -181,6 +185,7 @@ class ScheduleBoardWidget(QWidget):
         self._queue = queue
         self._scheduler = scheduler
         self._day_filter = None
+        self.checklist_widget.set_workspace_dir(queue.workspace_path.parent)
         self.table.clearSelection()
         self.refresh()
 

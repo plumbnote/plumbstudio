@@ -19,6 +19,9 @@ from .readability import ReadabilityStats, analyze_text
 from .scorecard import CampaignScorecard, compute_campaign_scorecard
 from .ab_variants import VariantScore, score_variant, compare_ab_variants
 from .hygiene import HygieneIssue, validate_copy_hygiene, apply_hygiene_fixes
+from .backup import export_workspace_backup, validate_backup_archive, restore_workspace_backup
+from .search import SearchHit, search_workspace
+from .checklist import ChecklistItem, ReviewChecklistStore
 from .exporter import (
     export_campaign_html,
     export_campaign_markdown,
