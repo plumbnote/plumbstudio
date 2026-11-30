@@ -132,3 +132,47 @@ def test_milestone_f_ab_comparator_and_hygiene_fix_offscreen_gui(tmp_path):
     # Clean up unsaved edits before closing
     window.draft_view._load_draft(window.queue.get_draft(draft.draft_id))
     window.close()
+
+
+def test_hygiene_fix_preserves_repeated_query_keys():
+    fixed, applied = apply_hygiene_fixes(
+        "See https://plumbnote.com/kit?tag=a&tag=b now", channel="Email"
+    )
+    assert "tag=a&tag=b" in fixed
+    assert "utm_source=plumbstudio" in fixed
+    assert "Appended missing UTM tracking parameters" in applied
+
+
+def test_hygiene_fix_leaves_fully_tagged_link_untouched():
+    url = "https://plumbnote.com/kit?utm_source=x&utm_medium=y&utm_campaign=z"
+    fixed, applied = apply_hygiene_fixes(f"Go {url}", channel="Email")
+    assert fixed == f"Go {url}"
+    assert applied == []
+
+
+def test_ab_comparator_resets_when_switching_drafts(tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from plumbstudio.ui.main_window import PlumbStudioMainWindow
+
+    app = QApplication.instance() or QApplication([])
+    window = PlumbStudioMainWindow(
+        workspace_path=str(tmp_path / "workspace.json"),
+        providers_path=tmp_path / "providers.json",
+        settings_path=tmp_path / "settings.json",
+        ui_state_path=tmp_path / "ui_state.ini",
+    )
+    window.load_sample_workspace("field-notes-demo")
+    first, second = window.queue.list_drafts()[:2]
+
+    window.draft_view.select_draft(first.draft_id)
+    ab = window.draft_view.ab_comparator
+    ab.variant_b_edit.setPlainText("Copy written only for the first draft.")
+
+    window.draft_view.select_draft(second.draft_id)
+    app.processEvents()
+    assert ab.variant_b_edit.toPlainText() == ""
+    assert ab.variant_a_edit.toPlainText() == window.draft_view.body_input.toPlainText()
+
+    window.close()

@@ -28,6 +28,7 @@ class ABVariantComparatorWidget(QWidget):
         self._channel = "Email"
         self._brief: Optional[Brief] = None
         self._last_winner = "Tie"
+        self._context_key: Optional[str] = None
         self.setObjectName("abVariantComparator")
         self.setAccessibleName("A/B copy variant comparator")
 
@@ -87,11 +88,30 @@ class ABVariantComparatorWidget(QWidget):
         self.variant_a_edit.textChanged.connect(self.compare_now)
         self.variant_b_edit.textChanged.connect(self.compare_now)
 
-    def set_context(self, channel: str, brief: Optional[Brief], current_body: str = "") -> None:
+    def set_context(
+        self,
+        channel: str,
+        brief: Optional[Brief],
+        current_body: str = "",
+        context_key: Optional[str] = None,
+    ) -> None:
+        """Bind the comparator to a draft.
+
+        When ``context_key`` (normally the draft id) changes, both variants are
+        reset so a winner from one draft can never be promoted into another.
+        """
+        if context_key is not None and context_key != self._context_key:
+            self._context_key = context_key
+            self.variant_a_edit.blockSignals(True)
+            self.variant_b_edit.blockSignals(True)
+            self.variant_a_edit.setPlainText(current_body or "")
+            self.variant_b_edit.clear()
+            self.variant_a_edit.blockSignals(False)
+            self.variant_b_edit.blockSignals(False)
+        elif current_body and not self.variant_a_edit.toPlainText().strip():
+            self.variant_a_edit.setPlainText(current_body)
         self._channel = channel or "Email"
         self._brief = brief
-        if current_body and not self.variant_a_edit.toPlainText().strip():
-            self.variant_a_edit.setPlainText(current_body)
         self.compare_now()
 
     def compare_now(self) -> str:

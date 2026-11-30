@@ -112,20 +112,23 @@ def apply_hygiene_fixes(
         if scheme.lower() == "http":
             scheme = "https"
             upgraded_http = True
-        params = dict(parse_qsl(parsed.query, keep_blank_values=True))
-        changed_utm = False
-        if not params.get("utm_source"):
-            params["utm_source"] = utm_source
-            changed_utm = True
-        if not params.get("utm_medium"):
-            params["utm_medium"] = medium
-            changed_utm = True
-        if not params.get("utm_campaign"):
-            params["utm_campaign"] = utm_campaign
-            changed_utm = True
-        if changed_utm:
+        # Keep the query as an ordered list of pairs so repeated keys
+        # (e.g. ?tag=a&tag=b) survive the rewrite.
+        pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        present = {k for k, v in pairs if v}
+        wanted = (
+            ("utm_source", utm_source),
+            ("utm_medium", medium),
+            ("utm_campaign", utm_campaign),
+        )
+        missing = [(k, v) for k, v in wanted if k not in present]
+        if missing:
             added_utm = True
-        new_query = urlencode(params)
+            missing_keys = {k for k, _ in missing}
+            pairs = [(k, v) for k, v in pairs if k not in missing_keys] + missing
+            new_query = urlencode(pairs)
+        else:
+            new_query = parsed.query
         rebuilt = urlunparse(
             (scheme, parsed.netloc, parsed.path, parsed.params, new_query, parsed.fragment)
         )

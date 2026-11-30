@@ -758,6 +758,7 @@ class DraftComposerWidget(QWidget):
                 draft.channel,
                 find_brief(self._queue, draft.brief_id),
                 current_body=self.body_input.toPlainText(),
+                context_key=draft.draft_id,
             )
 
     # -- revisions, compare, compliance ------------------------------------
