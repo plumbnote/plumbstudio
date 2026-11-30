@@ -1,4 +1,4 @@
-"""Packaging and smoke tests for PlumbStudio 1.0.0 Windows executable artifacts."""
+"""Packaging and smoke tests for PlumbStudio Windows executable artifacts."""
 
 from __future__ import annotations
 
@@ -41,8 +41,14 @@ class TestPackagingArtifacts(unittest.TestCase):
         self.assertTrue(ver_path.exists(), "packaging/version_info.txt must exist")
         text = ver_path.read_text(encoding="utf-8")
         self.assertIn("VSVersionInfo", text)
-        self.assertIn("filevers=(1, 0, 0, 0)", text)
-        self.assertIn("prodvers=(1, 0, 0, 0)", text)
+        import plumbstudio
+
+        parts = [int(p) for p in plumbstudio.__version__.split(".")] + [0]
+        tuple_text = "(" + ", ".join(str(p) for p in parts[:4]) + ")"
+        dotted = ".".join(str(p) for p in parts[:4])
+        self.assertIn(f"filevers={tuple_text}", text)
+        self.assertIn(f"prodvers={tuple_text}", text)
+        self.assertIn(f"u'{dotted}'", text)
         self.assertIn("PlumbStudio.exe", text)
         self.assertIn("Plumbnote", text)
 
@@ -62,3 +68,20 @@ class TestPackagingArtifacts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_version_is_consistent_across_release_files():
+    """pyproject.toml, plumbstudio.__version__ and the installers must agree."""
+    import re
+
+    import plumbstudio
+
+    root = Path(__file__).resolve().parents[1]
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^version = "([^"]+)"', pyproject, re.MULTILINE)
+    assert match and match.group(1) == plumbstudio.__version__
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"## [{plumbstudio.__version__}]" in changelog
+    for installer in ("install.ps1", "install.sh"):
+        text = (root / installer).read_text(encoding="utf-8")
+        assert plumbstudio.__version__ in text, installer

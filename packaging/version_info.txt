@@ -1,10 +1,10 @@
 # UTF-8
 #
-# Windows PyInstaller version resource for PlumbStudio 1.0.0.
+# Windows PyInstaller version resource for PlumbStudio (version kept in sync with pyproject.toml by tests/test_packaging.py).
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 0, 0, 0),
-    prodvers=(1, 0, 0, 0),
+    filevers=(1, 1, 0, 0),
+    prodvers=(1, 1, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -20,12 +20,12 @@ VSVersionInfo(
           [
             StringStruct(u'CompanyName', u'Plumbnote'),
             StringStruct(u'FileDescription', u'PlumbStudio - Native Qt 6 Editorial & Scheduling Desktop App'),
-            StringStruct(u'FileVersion', u'1.0.0.0'),
+            StringStruct(u'FileVersion', u'1.1.0.0'),
             StringStruct(u'InternalName', u'PlumbStudio'),
             StringStruct(u'LegalCopyright', u'Copyright (c) 2026 Plumbnote. Licensed under MIT.'),
             StringStruct(u'OriginalFilename', u'PlumbStudio.exe'),
             StringStruct(u'ProductName', u'PlumbStudio'),
-            StringStruct(u'ProductVersion', u'1.0.0.0'),
+            StringStruct(u'ProductVersion', u'1.1.0.0'),
           ]
         )
       ]

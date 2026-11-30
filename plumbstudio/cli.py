@@ -4,6 +4,7 @@ import argparse
 import sys
 from typing import List, Optional
 
+from . import __version__
 from .models import Brief
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
@@ -15,6 +16,9 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="plumbstudio",
         description="PlumbStudio - A draft and approval workflow for marketing teams",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"plumbstudio {__version__}"
     )
     parser.add_argument(
         "--workspace",

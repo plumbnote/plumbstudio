@@ -1,5 +1,8 @@
 """PlumbStudio - A draft and approval workflow for marketing teams."""
 
+# Defined before the submodule imports so they can read it during import.
+__version__ = "1.1.0"
+
 from .models import (
     BrandGuidelines,
     Brief,
@@ -38,7 +41,6 @@ from .templates import (
 )
 from .cli import main
 
-__version__ = "1.0.0"
 
 __all__ = [
     "BrandGuidelines",

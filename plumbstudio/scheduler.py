@@ -1,5 +1,7 @@
 """Scheduling adapters for delivering approved drafts."""
 
+from __future__ import annotations
+
 import csv
 import json
 from abc import ABC, abstractmethod

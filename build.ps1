@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Build a standalone Windows native desktop executable for PlumbStudio 1.0.0 using PyInstaller.
+    Build a standalone Windows native desktop executable for PlumbStudio using PyInstaller.
 #>
 param(
     [switch]$Clean
@@ -12,7 +12,7 @@ if ($Clean) {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue build, dist, PlumbStudio.spec
 }
 
-Write-Host "Building PlumbStudio 1.0.0 native desktop application..." -ForegroundColor Cyan
+Write-Host "Building PlumbStudio native desktop application..." -ForegroundColor Cyan
 
 $pyinstallerArgs = @(
     "-m", "PyInstaller",
