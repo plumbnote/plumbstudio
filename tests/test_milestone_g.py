@@ -201,3 +201,26 @@ def test_corrupt_checklist_falls_back_to_defaults(tmp_path):
     store = ReviewChecklistStore(tmp_path)
     assert len(store.items) >= 3
     assert not store.is_ready()
+
+
+def test_gui_backup_includes_brief_store_for_custom_workspace(tmp_path):
+    pytest.importorskip("PySide6")
+    import zipfile
+
+    from PySide6.QtWidgets import QApplication
+
+    from plumbstudio.ui.main_window import PlumbStudioMainWindow
+
+    app = QApplication.instance() or QApplication([])
+    window = PlumbStudioMainWindow(
+        workspace_path=str(tmp_path / "campaign.json"),
+        providers_path=tmp_path / "providers.json",
+        settings_path=tmp_path / "settings.json",
+        ui_state_path=tmp_path / "ui_state.ini",
+    )
+    window.load_sample_workspace("field-notes-demo")
+    manifest = window.backup_workspace_to(tmp_path / "b.zip")
+    assert {"workspace.json", "schedules.json", "briefs.json"} <= set(manifest["files"])
+    with zipfile.ZipFile(tmp_path / "b.zip") as zf:
+        assert "briefs.json" in zf.namelist()
+    window.close()

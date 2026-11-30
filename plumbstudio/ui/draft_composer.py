@@ -180,7 +180,7 @@ class DraftComposerWidget(QWidget):
         self.empty_load_sample_btn = QPushButton("Load Sample Workspace")
         self.empty_load_sample_btn.setObjectName("emptyLoadSampleBtn")
         self.empty_load_sample_btn.setAccessibleName("Load sample workspace drafts")
-        self.empty_new_brief_btn = QPushButton("Go to Brief & Brand")
+        self.empty_new_brief_btn = QPushButton("Go to Brief && Brand")
         self.empty_new_brief_btn.setObjectName("secondaryButton")
         self.empty_new_brief_btn.setAccessibleName("Go to Brief and Brand editor")
         self.empty_load_sample_btn.clicked.connect(

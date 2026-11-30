@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from plumbstudio import __version__
 from plumbstudio.backup import export_workspace_backup, restore_workspace_backup
 from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
 from plumbstudio.queue import EditorialQueue, DEFAULT_WORKSPACE
@@ -32,6 +33,7 @@ from plumbstudio.scheduler import LocalSchedulingAdapter
 from plumbstudio.settings_sync import default_settings_path, load_shared_theme, save_shared_theme
 from plumbstudio.templates import list_starter_templates, populate_sample_workspace
 from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
+from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
 from plumbstudio.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from plumbstudio.ui.draft_composer import DraftComposerWidget
 from plumbstudio.ui.icons import app_icon, nav_icon
@@ -86,7 +88,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self._workspace_path = Path(workspace_path or DEFAULT_WORKSPACE)
         self._queue, self._scheduler = self._load_workspace(self._workspace_path)
 
-        self.setWindowTitle("PlumbStudio 1.0.0")
+        self.setWindowTitle(f"PlumbStudio {__version__}")
         self.setAccessibleName("PlumbStudio Main Window")
         self.setWindowIcon(app_icon())
         self.resize(1280, 820)
@@ -491,6 +493,12 @@ class PlumbStudioMainWindow(QMainWindow):
         brief, draft_count, sched_count = populate_sample_workspace(
             self._queue, self._scheduler, template_id=template_id
         )
+        # Save the brief so per-draft tools (A/B scoring, link hygiene, the
+        # compliance re-check) can find the CTA, product and channel limits.
+        try:
+            open_brief_store(self._queue).save_brief(brief)
+        except STORE_ERRORS:
+            pass
         self.brief_view.load_from_dict(brief.to_dict())
         self.draft_view.refresh_channel_filter()
         self.draft_view.refresh_queue_list()
@@ -546,9 +554,12 @@ class PlumbStudioMainWindow(QMainWindow):
 
     def _backup_file_map(self) -> dict:
         """Archive name -> real path for the active workspace (any file name)."""
+        store = open_brief_store(self._queue)
         return {
             "workspace.json": self._workspace_path,
             "schedules.json": _schedules_path_for(self._workspace_path),
+            "briefs.json": store.briefs_path,
+            "brand.json": store.brand_path,
         }
 
     def backup_workspace_to(self, zip_path: str | Path) -> dict:
