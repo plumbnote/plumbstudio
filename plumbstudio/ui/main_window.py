@@ -25,16 +25,25 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from plumbstudio import __version__
+from plumbstudio.backup import (
+    export_workspace_backup,
+    restore_workspace_backup,
+    rollback_workspace_files,
+    snapshot_workspace_files,
+)
 from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
 from plumbstudio.queue import EditorialQueue, DEFAULT_WORKSPACE
 from plumbstudio.scheduler import LocalSchedulingAdapter
 from plumbstudio.settings_sync import default_settings_path, load_shared_theme, save_shared_theme
-from plumbstudio.templates import populate_sample_workspace
+from plumbstudio.templates import list_starter_templates, populate_sample_workspace
 from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
+from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
 from plumbstudio.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from plumbstudio.ui.draft_composer import DraftComposerWidget
 from plumbstudio.ui.icons import app_icon, nav_icon
 from plumbstudio.ui.schedule_board import ScheduleBoardWidget
+from plumbstudio.ui.search_bar import GlobalSearchBar
 from plumbstudio.ui.settings_view import SettingsWidget
 from plumbstudio.ui.theme import apply_theme, status_pill_colors
 
@@ -84,7 +93,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self._workspace_path = Path(workspace_path or DEFAULT_WORKSPACE)
         self._queue, self._scheduler = self._load_workspace(self._workspace_path)
 
-        self.setWindowTitle("PlumbStudio 1.0.0")
+        self.setWindowTitle(f"PlumbStudio {__version__}")
         self.setAccessibleName("PlumbStudio Main Window")
         self.setWindowIcon(app_icon())
         self.resize(1280, 820)
@@ -152,11 +161,21 @@ class PlumbStudioMainWindow(QMainWindow):
         theme_button.clicked.connect(lambda _checked=False: self._toggle_theme())
         side_layout.addWidget(theme_button)
 
+        self.search_bar = GlobalSearchBar(self._search_sources)
+        self.search_bar.hit_activated.connect(self._on_search_hit)
+
+        right_pane = QWidget()
+        right_layout = QVBoxLayout(right_pane)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(0)
+        right_layout.addWidget(self.search_bar)
+        right_layout.addWidget(self.stack, stretch=1)
+
         body = QWidget()
         body_layout = QHBoxLayout(body)
         body_layout.setContentsMargins(0, 0, 0, 0)
         body_layout.addWidget(sidebar)
-        body_layout.addWidget(self.stack, stretch=1)
+        body_layout.addWidget(right_pane, stretch=1)
         self.setCentralWidget(body)
 
         self.status_label = QLabel()
@@ -200,6 +219,8 @@ class PlumbStudioMainWindow(QMainWindow):
             ("Reload from disk", QKeySequence(Qt.Key_F5), self._reload_workspace),
             ("Export campaign as Markdown…", QKeySequence("Ctrl+Shift+M"), self._export_campaign_markdown_dialog),
             ("Export campaign as HTML…", QKeySequence("Ctrl+Shift+H"), self._export_campaign_html_dialog),
+            ("Backup workspace (.zip)…", QKeySequence("Ctrl+Shift+B"), self._backup_workspace_dialog),
+            ("Restore workspace (.zip)…", QKeySequence("Ctrl+Shift+R"), self._restore_workspace_dialog),
             ("Quit", QKeySequence("Ctrl+Q"), self.close),
         ):
             action = QAction(text, self)
@@ -226,6 +247,12 @@ class PlumbStudioMainWindow(QMainWindow):
         palette_action.setShortcut(QKeySequence("Ctrl+K"))
         palette_action.triggered.connect(lambda _checked=False: self.open_command_palette())
         view_menu.addAction(palette_action)
+
+        search_action = QAction("Global Search", self)
+        search_action.setObjectName("globalSearchAction")
+        search_action.setShortcut(QKeySequence("Ctrl+F"))
+        search_action.triggered.connect(lambda _checked=False: self.search_bar.focus_search())
+        view_menu.addAction(search_action)
         view_menu.addSeparator()
         for index, (label, _icon) in enumerate(NAV_PAGES):
             action = QAction(label.replace("&", "&&"), self)
@@ -274,6 +301,9 @@ class PlumbStudioMainWindow(QMainWindow):
         self.draft_view.set_queue(queue)
         self.draft_view.set_scheduler(scheduler)
         self.schedule_view.set_context(queue, scheduler)
+        # Undo commands hold snapshots of the previous workspace; replaying them
+        # here would write that data over the newly opened one.
+        self.undo_stack.clear()
         self._update_status()
 
     def import_brief_on_launch(self, brief_path: str | Path) -> None:
@@ -471,6 +501,12 @@ class PlumbStudioMainWindow(QMainWindow):
         brief, draft_count, sched_count = populate_sample_workspace(
             self._queue, self._scheduler, template_id=template_id
         )
+        # Save the brief so per-draft tools (A/B scoring, link hygiene, the
+        # compliance re-check) can find the CTA, product and channel limits.
+        try:
+            open_brief_store(self._queue).save_brief(brief)
+        except STORE_ERRORS:
+            pass
         self.brief_view.load_from_dict(brief.to_dict())
         self.draft_view.refresh_channel_filter()
         self.draft_view.refresh_queue_list()
@@ -505,6 +541,78 @@ class PlumbStudioMainWindow(QMainWindow):
         )
         self._show_message(f"Exported HTML campaign to {out.name}.")
         return out
+
+    def _search_sources(self):
+        return (
+            self._queue.list_drafts(),
+            list_starter_templates(),
+            self.brief_view._preset_manager.list_presets(),
+        )
+
+    def _on_search_hit(self, kind: str, item_id: str) -> None:
+        if kind == "draft":
+            self.nav_list.setCurrentRow(1)
+            self.draft_view.select_draft(item_id)
+        elif kind == "template":
+            self.nav_list.setCurrentRow(0)
+            self.brief_view.apply_starter_template(item_id)
+        elif kind == "preset":
+            self.nav_list.setCurrentRow(0)
+            self.brief_view.apply_preset(item_id)
+
+    def _backup_file_map(self) -> dict:
+        """Archive name -> real path for the active workspace (any file name)."""
+        store = open_brief_store(self._queue)
+        return {
+            "workspace.json": self._workspace_path,
+            "schedules.json": _schedules_path_for(self._workspace_path),
+            "briefs.json": store.briefs_path,
+            "brand.json": store.brand_path,
+        }
+
+    def backup_workspace_to(self, zip_path: str | Path) -> dict:
+        manifest = export_workspace_backup(
+            self._workspace_path.parent, zip_path, file_map=self._backup_file_map()
+        )
+        self._show_message(f"Backed up {len(manifest['files'])} file(s) to {Path(zip_path).name}.")
+        return manifest
+
+    def restore_workspace_from(self, zip_path: str | Path) -> Optional[list[str]]:
+        """Restore a backup over the open workspace; returns None if the user cancels."""
+        if not self.draft_view.confirm_discard():
+            return None
+        folder, file_map = self._workspace_path.parent, self._backup_file_map()
+        snapshot = snapshot_workspace_files(folder, file_map)
+        restored = restore_workspace_backup(zip_path, folder, file_map=file_map)
+        try:
+            self.set_workspace_path(self._workspace_path)
+        except Exception as exc:
+            # The archive was intact but its contents don't load: undo the restore.
+            rollback_workspace_files(snapshot)
+            self.set_workspace_path(self._workspace_path)
+            raise ValueError(f"The backup doesn't contain a usable workspace: {exc}") from exc
+        self._show_message(f"Restored {len(restored)} file(s) from {Path(zip_path).name}.")
+        return restored
+
+    def _backup_workspace_dialog(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Backup workspace", "plumbstudio-backup.zip", "ZIP Archive (*.zip)"
+        )
+        if path:
+            try:
+                self.backup_workspace_to(path)
+            except OSError as exc:
+                QMessageBox.warning(self, "Backup failed", str(exc))
+
+    def _restore_workspace_dialog(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Restore workspace", "", "ZIP Archive (*.zip)"
+        )
+        if path:
+            try:
+                self.restore_workspace_from(path)
+            except Exception as exc:  # same policy as open_workspace: never crash the slot
+                QMessageBox.warning(self, "Restore failed", str(exc))
 
     def _export_campaign_markdown_dialog(self) -> None:
         path, _ = QFileDialog.getSaveFileName(

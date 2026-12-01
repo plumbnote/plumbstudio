@@ -176,3 +176,33 @@ def test_ab_comparator_resets_when_switching_drafts(tmp_path):
     assert ab.variant_a_edit.toPlainText() == window.draft_view.body_input.toPlainText()
 
     window.close()
+
+
+def test_sample_workspace_drafts_are_scored_against_their_brief(tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from plumbstudio.ui.briefs import find_brief
+    from plumbstudio.ui.main_window import PlumbStudioMainWindow
+
+    app = QApplication.instance() or QApplication([])
+    window = PlumbStudioMainWindow(
+        workspace_path=str(tmp_path / "workspace.json"),
+        providers_path=tmp_path / "providers.json",
+        settings_path=tmp_path / "settings.json",
+        ui_state_path=tmp_path / "ui_state.ini",
+    )
+    window.load_sample_workspace("saas-launch")
+    draft = window.queue.list_drafts()[0]
+    brief = find_brief(window.queue, draft.brief_id)
+    assert brief is not None and brief.cta
+
+    window.draft_view.select_draft(draft.draft_id)
+    ab = window.draft_view.ab_comparator
+    ab.variant_b_edit.setPlainText("Copy without the call to action.")
+    app.processEvents()
+    assert "CTA ○" in ab.score_b_label.text()
+    assert ab.compare_btn.text() == "Compare && Score"  # renders as "Compare & Score"
+
+    window.draft_view._load_draft(window.queue.get_draft(draft.draft_id))
+    window.close()

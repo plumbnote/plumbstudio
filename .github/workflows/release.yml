@@ -1,4 +1,4 @@
-name: Release Windows Desktop Executable
+name: Release
 
 on:
   push:
@@ -7,10 +7,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-windows:
+  build:
+    name: Build release assets
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +24,14 @@ jobs:
       - name: Install build & test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[gui]" pyinstaller pytest
+          pip install -e ".[gui]" pyinstaller pytest build twine
+
+      - name: Check the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $pkg = python -c "import plumbstudio; print(plumbstudio.__version__)"
+          if ("v$pkg" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match plumbstudio.__version__ $pkg" }
 
       - name: Run offscreen test suite
         env:
@@ -34,24 +42,96 @@ jobs:
         shell: pwsh
         run: .\packaging\build.ps1 -Clean
 
-      - name: Package release archive
+      - name: Build wheel and sdist
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
-          if (-not $tag -or $tag -eq "main") { $tag = "dev" }
-          $zipName = "PlumbStudio-$tag-windows-x64.zip"
-          Compress-Archive -Path "dist\PlumbStudio\*" -DestinationPath $zipName -Force
-          echo "RELEASE_ZIP=$zipName" >> $env:GITHUB_ENV
+          python -m build --outdir release
+          python -m twine check release/*
 
-      - name: Upload build artifact
+      - name: Package Windows archive and checksums
+        shell: pwsh
+        run: |
+          $version = python -c "import plumbstudio; print(plumbstudio.__version__)"
+          $zipName = "PlumbStudio-v$version-windows-x64.zip"
+          Compress-Archive -Path "dist\PlumbStudio\*" -DestinationPath "release\$zipName" -Force
+          Copy-Item install.ps1, install.sh release\
+          Push-Location release
+          # LF line endings so `sha256sum -c` and install.sh read it on Linux/macOS.
+          $lines = Get-ChildItem -File | Where-Object Name -ne "SHA256SUMS.txt" | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant(), $_.Name
+          }
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS.txt", (($lines -join "`n") + "`n"))
+          Get-Content SHA256SUMS.txt
+          Pop-Location
+
+      - name: Upload release assets
         uses: actions/upload-artifact@v4
         with:
-          name: PlumbStudio-windows-x64
-          path: ${{ env.RELEASE_ZIP }}
+          name: release-assets
+          path: release/
+
+  verify-installers:
+    name: Verify installer (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release
+
+      - name: Set up Python 3.12
+        if: runner.os != 'Windows'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux Qt libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
+
+      - name: install.sh (install, verify, uninstall)
+        if: runner.os != 'Windows'
+        env:
+          PLUMBSTUDIO_RELEASE_BASE: ${{ github.workspace }}/release
+        run: |
+          shellcheck release/install.sh || [ "$RUNNER_OS" = "macOS" ]
+          sh release/install.sh
+          "$HOME/.local/bin/plumbstudio" --version
+          sh release/install.sh --uninstall
+          test ! -e "$HOME/.local/bin/plumbstudio"
+
+      - name: install.ps1 (install, verify, uninstall)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "PlumbStudio"
+          .\release\install.ps1 -ReleaseBase "$PWD\release" -InstallDir $dir
+          if (-not (Test-Path "$dir\PlumbStudio.exe")) { throw "PlumbStudio.exe was not installed" }
+          .\release\install.ps1 -Uninstall -InstallDir $dir
+          if (Test-Path $dir) { throw "Uninstall left $dir behind" }
+
+  publish:
+    name: Publish GitHub Release
+    needs: verify-installers
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.RELEASE_ZIP }}
+          files: release/*
           generate_release_notes: true

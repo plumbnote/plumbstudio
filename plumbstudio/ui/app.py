@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 # Absolute imports: PyInstaller runs this file as a top-level script.
+from plumbstudio import __version__
 from plumbstudio.queue import DEFAULT_WORKSPACE
 from plumbstudio.ui.icons import app_icon
 from plumbstudio.ui.main_window import PlumbStudioMainWindow
@@ -49,6 +50,9 @@ def configure_high_dpi() -> None:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Launch the desktop app. ``argv`` excludes the program name."""
     parser = argparse.ArgumentParser(prog="plumbstudio-gui")
+    parser.add_argument(
+        "--version", action="version", version=f"PlumbStudio {__version__}"
+    )
     parser.add_argument("--workspace", help="Path to the workspace JSON file")
     parser.add_argument(
         "--open-campaign",
@@ -70,7 +74,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     configure_high_dpi()
     app = QApplication.instance() or QApplication(["plumbstudio", *qt_args])
     app.setApplicationName("PlumbStudio")
-    app.setApplicationVersion("1.0.0")
+    app.setApplicationVersion(__version__)
     app.setWindowIcon(app_icon())
     apply_theme(app, "dark")
 

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Build and smoke-test the standalone Windows one-dir native desktop executable for PlumbStudio 1.0.0.
+    Build and smoke-test the standalone Windows one-dir native desktop executable for PlumbStudio.
 .DESCRIPTION
     Runs PyInstaller in --onedir --windowed mode using packaging/plumbstudio.ico and
     packaging/version_info.txt, bundles assets/ and demo/, and executes an offscreen
@@ -31,7 +31,7 @@ try {
         throw "Missing version info file: $VersionFile"
     }
 
-    Write-Host "Building PlumbStudio 1.0.0 Windows one-dir native desktop executable..." -ForegroundColor Cyan
+    Write-Host "Building PlumbStudio Windows one-dir native desktop executable..." -ForegroundColor Cyan
 
     $pyinstallerArgs = @(
         "-m", "PyInstaller",

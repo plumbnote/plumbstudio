@@ -19,3 +19,20 @@ htmlcov/
 # Virtual environments
 .venv/
 venv/
+
+# Release and build output
+release/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
