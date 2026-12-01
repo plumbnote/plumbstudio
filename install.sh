@@ -134,7 +134,7 @@ mkdir -p "$APP_HOME"
 NEW_VENV="${APP_HOME}/venv-${VERSION}-$(date +%s)"
 "$PYTHON" -m venv "$NEW_VENV"
 "$NEW_VENV/bin/python" -m pip install --quiet --disable-pip-version-check --upgrade pip     || { rm -rf "$NEW_VENV"; die "could not update pip in the new environment. Nothing was changed."; }
-"$NEW_VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$WORK/$WHEEL[gui]"     || { rm -rf "$NEW_VENV"; die "pip could not install PlumbStudio. Nothing was changed."; }
+"$NEW_VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$WORK/${WHEEL}[gui]"     || { rm -rf "$NEW_VENV"; die "pip could not install PlumbStudio. Nothing was changed."; }
 
 installed="$("$NEW_VENV/bin/plumbstudio" --version 2>&1 || true)"
 [ "$installed" = "plumbstudio ${VERSION}" ]     || { rm -rf "$NEW_VENV"; die "installed command reported '${installed}', expected 'plumbstudio ${VERSION}'. Nothing was changed."; }
