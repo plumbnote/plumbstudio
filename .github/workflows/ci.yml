@@ -86,10 +86,12 @@ jobs:
         env:
           PLUMBSTUDIO_RELEASE_BASE: ${{ github.workspace }}/release
         run: |
+          # Release checksums are written on Windows; make sure CRLF lines still parse.
+          awk '{ printf "%s\r\n", $0 }' release/SHA256SUMS.txt > sums.tmp && mv sums.tmp release/SHA256SUMS.txt
           sh install.sh
           test "$("$HOME/.local/bin/plumbstudio" --version)" = "plumbstudio $(python -c 'import re;print(re.search(r"^version = \"(.+)\"", open("pyproject.toml").read(), re.M).group(1))')"
           sh install.sh
-          ls -d "$HOME"/.local/share/plumbstudio/venv-* | wc -l | grep -qx 1
+          test "$(ls -d "$HOME"/.local/share/plumbstudio/venv-* | wc -l)" -eq 1
           sh install.sh --uninstall
           test ! -e "$HOME/.local/bin/plumbstudio"
           test ! -e "$HOME/.local/share/plumbstudio"

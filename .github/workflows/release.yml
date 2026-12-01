@@ -56,9 +56,11 @@ jobs:
           Compress-Archive -Path "dist\PlumbStudio\*" -DestinationPath "release\$zipName" -Force
           Copy-Item install.ps1, install.sh release\
           Push-Location release
-          Get-ChildItem -File | Where-Object Name -ne "SHA256SUMS.txt" | Sort-Object Name | ForEach-Object {
+          # LF line endings so `sha256sum -c` and install.sh read it on Linux/macOS.
+          $lines = Get-ChildItem -File | Where-Object Name -ne "SHA256SUMS.txt" | Sort-Object Name | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant(), $_.Name
-          } | Set-Content -Encoding ascii SHA256SUMS.txt
+          }
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS.txt", (($lines -join "`n") + "`n"))
           Get-Content SHA256SUMS.txt
           Pop-Location
 

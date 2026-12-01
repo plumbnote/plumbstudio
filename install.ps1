@@ -33,6 +33,7 @@ param(
     [switch]$Uninstall = ($env:PLUMBSTUDIO_UNINSTALL -eq "1")
 )
 
+& {
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is much faster without the progress bar
 
@@ -56,7 +57,16 @@ function Stop-IfRunning([string]$Dir) {
     }
 }
 
+function Assert-SafeInstallDir([string]$Dir) {
+    # Never delete a folder we didn't create: it must be missing, empty, or hold PlumbStudio.exe.
+    if ((Test-Path $Dir) -and (Get-ChildItem -Force $Dir | Select-Object -First 1) -and
+        -not (Test-Path (Join-Path $Dir "PlumbStudio.exe"))) {
+        throw "$Dir already exists and is not a PlumbStudio install. Choose a new or empty folder, e.g. -InstallDir `"$(Join-Path $Dir 'PlumbStudio')`"."
+    }
+}
+
 function Remove-PlumbStudio {
+    Assert-SafeInstallDir $InstallDir
     Stop-IfRunning $InstallDir
     foreach ($link in @($StartMenuLink, $DesktopLink)) {
         if (Test-Path $link) { Remove-Item -Force $link }
@@ -143,10 +153,22 @@ try {
     Write-Host "    passed"
 
     Write-Step "Installing to $InstallDir"
+    Assert-SafeInstallDir $InstallDir
     Stop-IfRunning $InstallDir
-    if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
+    # Copy next to the target first (works across drives), then swap by renaming,
+    # so a failure at any point leaves the previous install untouched.
     New-Item -ItemType Directory -Force (Split-Path $InstallDir -Parent) | Out-Null
-    Move-Item $staging $InstallDir
+    $newDir = "$InstallDir.new"; $oldDir = "$InstallDir.old"
+    foreach ($d in @($newDir, $oldDir)) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+    Copy-Item -Recurse $staging $newDir
+    if (Test-Path $InstallDir) { Rename-Item $InstallDir (Split-Path $oldDir -Leaf) }
+    try {
+        Rename-Item $newDir (Split-Path $InstallDir -Leaf)
+    } catch {
+        if (Test-Path $oldDir) { Rename-Item $oldDir (Split-Path $InstallDir -Leaf) }
+        throw
+    }
+    if (Test-Path $oldDir) { Remove-Item -Recurse -Force $oldDir }
     $exe = Join-Path $InstallDir "PlumbStudio.exe"
 
     if (-not $NoShortcut) {
@@ -185,4 +207,5 @@ try {
 }
 finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Work
+}
 }

@@ -30,11 +30,23 @@ APP_HOME="${PLUMBSTUDIO_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/plumbstudio}"
 BIN_DIR="${PLUMBSTUDIO_BIN_DIR:-$HOME/.local/bin}"
 DESKTOP_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/applications/plumbstudio.desktop"
 WHEEL="plumbstudio-${VERSION}-py3-none-any.whl"
+# Symlinks and the desktop entry need an absolute path.
+case "$APP_HOME" in /*) ;; *) APP_HOME="$(pwd)/$APP_HOME" ;; esac
+case "$BIN_DIR" in /*) ;; *) BIN_DIR="$(pwd)/$BIN_DIR" ;; esac
 
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# Only ever delete a folder this script created: missing, empty, or holding our venvs.
+assert_our_home() {
+    [ -d "$APP_HOME" ] || return 0
+    [ -z "$(ls -A "$APP_HOME")" ] && return 0
+    [ -L "$APP_HOME/current" ] && return 0
+    die "$APP_HOME exists but is not a PlumbStudio install; refusing to delete it. Set PLUMBSTUDIO_HOME to a dedicated folder."
+}
+
 uninstall() {
+    assert_our_home
     say "Uninstalling PlumbStudio from ${APP_HOME}"
     for name in plumbstudio plumbstudio-gui; do
         link="${BIN_DIR}/${name}"
@@ -52,7 +64,11 @@ uninstall() {
 
 case "${1:-}" in
     --uninstall) uninstall; exit 0 ;;
-    -h|--help) sed -n '2,21p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help)
+        echo "Usage: install.sh [--uninstall]"
+        echo "Installs PlumbStudio ${VERSION} into ${APP_HOME} with launchers in ${BIN_DIR}."
+        echo "Settings: PLUMBSTUDIO_VERSION, PLUMBSTUDIO_HOME, PLUMBSTUDIO_BIN_DIR, PLUMBSTUDIO_PYTHON, PLUMBSTUDIO_RELEASE_BASE"
+        exit 0 ;;
     "") ;;
     *) die "unknown option: $1 (use --uninstall or --help)" ;;
 esac
@@ -102,7 +118,8 @@ fetch "$WHEEL" "$WORK/$WHEEL"
 fetch "SHA256SUMS.txt" "$WORK/SHA256SUMS.txt"
 
 say "Checking SHA-256"
-expected="$(awk -v f="$WHEEL" '{ n = $2; sub(/^\*/, "", n); if (n == f) print tolower($1) }' "$WORK/SHA256SUMS.txt" | head -n 1)"
+# Strip CR: the checksum file may be written on Windows with CRLF line endings.
+expected="$(awk -v f="$WHEEL" '{ sub(/\r$/, ""); n = $2; sub(/^\*/, "", n); if (n == f) print tolower($1) }' "$WORK/SHA256SUMS.txt" | head -n 1)"
 [ -n "$expected" ] || die "SHA256SUMS.txt has no entry for $WHEEL"
 actual="$(sha256_of "$WORK/$WHEEL" | tr 'A-F' 'a-f')"
 [ "$actual" = "$expected" ] || die "checksum mismatch for $WHEEL (expected $expected, got $actual). Nothing was installed."
@@ -112,6 +129,7 @@ printf '    %s  OK\n' "$actual"
 # Each install gets its own venv; "current" is a symlink that is only switched
 # once the new one works, so a failed upgrade leaves the old install running.
 say "Installing into ${APP_HOME}"
+assert_our_home
 mkdir -p "$APP_HOME"
 NEW_VENV="${APP_HOME}/venv-${VERSION}-$(date +%s)"
 "$PYTHON" -m venv "$NEW_VENV"
@@ -139,7 +157,7 @@ if [ "$(uname -s)" = "Linux" ]; then
 Type=Application
 Name=PlumbStudio
 Comment=Draft, review and schedule marketing copy
-Exec=${APP_HOME}/current/bin/plumbstudio-gui
+Exec="${APP_HOME}/current/bin/plumbstudio-gui"
 Terminal=false
 Categories=Office;
 EOF
