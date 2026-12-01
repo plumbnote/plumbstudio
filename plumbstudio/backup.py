@@ -5,11 +5,17 @@ from __future__ import annotations
 import hashlib
 import json
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 BACKUP_MANIFEST_NAME = "manifest.json"
+# Workspace files are small JSON; anything bigger is corrupt or a zip bomb.
+MAX_MEMBER_BYTES = 50 * 1024 * 1024
+# What a damaged or unusual zip can raise while being read.
+_ZIP_READ_ERRORS = (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError)
+
 BACKUP_ALLOWED_FILES = (
     "workspace.json",
     "schedules.json",
@@ -107,13 +113,42 @@ def validate_backup_archive(zip_path: str | Path) -> Dict[str, Any]:
                 raise ValueError(f"Disallowed file in backup manifest: {fname}")
             if fname not in names:
                 raise ValueError(f"Manifest references missing file: {fname}")
-            actual_hash = _sha256_bytes(zf.read(fname))
+            if not isinstance(expected_hash, str):
+                raise ValueError(f"Invalid checksum for {fname} in backup manifest")
+            if zf.getinfo(fname).file_size > MAX_MEMBER_BYTES:
+                raise ValueError(f"{fname} in backup is too large to be a workspace file")
+            try:
+                actual_hash = _sha256_bytes(zf.read(fname))
+            except _ZIP_READ_ERRORS as exc:
+                raise ValueError(f"Backup archive is damaged ({fname}): {exc}") from exc
             if actual_hash != expected_hash:
                 raise ValueError(
                     f"Checksum mismatch for {fname} (expected {expected_hash[:12]}, got {actual_hash[:12]})"
                 )
 
     return manifest
+
+
+def snapshot_workspace_files(
+    workspace_dir: str | Path,
+    file_map: Optional[Mapping[str, str | Path]] = None,
+) -> Dict[Path, Optional[bytes]]:
+    """Current bytes of every backup-managed file (None if it doesn't exist)."""
+    return {
+        path: (path.read_bytes() if path.is_file() else None)
+        for path in _resolve_paths(Path(workspace_dir), file_map).values()
+    }
+
+
+def rollback_workspace_files(snapshot: Mapping[Path, Optional[bytes]]) -> None:
+    """Put the files captured by snapshot_workspace_files back exactly as they were."""
+    for path, data in snapshot.items():
+        if data is None:
+            if path.exists():
+                path.unlink()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
 
 
 def restore_workspace_backup(
@@ -123,12 +158,13 @@ def restore_workspace_backup(
 ) -> List[str]:
     """Validate and restore workspace JSON files from a .zip backup archive.
 
-    Every file is written to a temporary sibling first and only swapped into
-    place once all of them were written, so a failed restore never leaves a
-    half-restored workspace behind.
+    The workspace ends up exactly as it was at backup time: files the backup
+    doesn't contain are removed. Every file is staged first; if anything fails
+    the previous files are put back, so a failed restore changes nothing.
     """
     manifest = validate_backup_archive(zip_path)
     dest_paths = _resolve_paths(Path(target_workspace_dir), file_map)
+    snapshot = snapshot_workspace_files(target_workspace_dir, file_map)
 
     staged: List[tuple[Path, Path]] = []
     restored: List[str] = []
@@ -141,8 +177,17 @@ def restore_workspace_backup(
                 tmp.write_bytes(zf.read(fname))
                 staged.append((tmp, dest))
                 restored.append(fname)
-        for tmp, dest in staged:
-            tmp.replace(dest)
+        try:
+            for tmp, dest in staged:
+                tmp.replace(dest)
+            for fname, dest in dest_paths.items():
+                if fname not in restored and dest.exists():
+                    dest.unlink()
+        except OSError:
+            rollback_workspace_files(snapshot)
+            raise
+    except _ZIP_READ_ERRORS as exc:
+        raise ValueError(f"Backup archive is damaged: {exc}") from exc
     finally:
         for tmp, _dest in staged:
             if tmp.exists():

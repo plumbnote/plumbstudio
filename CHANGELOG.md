@@ -23,11 +23,11 @@ The first feature release after 1.0: faster onboarding, safer review, and a one-
 - **Readability stats**: word-count delta, reading time and Flesch Reading Ease, live in the composer.
 - **Global search** (`Ctrl+F`) across drafts, starter templates and presets, with tag filters.
 - **Pre-publish review checklist** on the Schedule board, customizable and saved per workspace.
-- **Workspace backup & restore** (`Ctrl+Shift+B` / `Ctrl+Shift+R`) as a `.zip` with SHA-256 manifest validation and all-or-nothing restore.
+- **Workspace backup & restore** (`Ctrl+Shift+B` / `Ctrl+Shift+R`) as a `.zip` with SHA-256 manifest validation. Restore asks before discarding unsaved edits, returns the workspace exactly to the backed-up state, and puts everything back if the backup can't be loaded.
 - **Campaign export** to Markdown and self-contained HTML.
 - **Live sync with PlumbCenter**: providers and theme follow `~/.plumbnote/providers.json` and `~/.plumbnote/settings.json`.
 - **CLI to GUI bridge**: `plumbstudio-gui --open-campaign` and `--import-brief`.
-- `--version` for both `plumbstudio` and `plumbstudio-gui`.
+- `plumbstudio --version` (and `plumbstudio-gui --version` on macOS/Linux, where the GUI command has a console).
 - Release workflow publishes `SHA256SUMS.txt` next to the Windows build.
 
 ### Fixed
@@ -38,6 +38,8 @@ The first feature release after 1.0: faster onboarding, safer review, and a one-
 - Backups now include the brief store (`briefs.json`, `brand.json`) for every workspace location.
 - Button labels containing "&" ("Compare & Score", "Go to Brief & Brand") no longer render as keyboard mnemonics.
 - A damaged `checklist.json` no longer stops the app from starting.
+- Undo/Redo history is cleared when you open or restore a workspace, so undoing can't write the previous workspace's drafts over the new one.
+- Clicking a search result for a draft hidden by the Drafts filters now clears the filters and opens it, instead of leaving the old draft in the editor. The tag filter offers every status (Scheduled, Delivered, Changes requested).
 - `plumbstudio.scheduler` no longer fails to import on Python 3.9 (a `str | Path` annotation needed postponed evaluation).
 
 ### Changed

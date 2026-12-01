@@ -26,7 +26,12 @@ from PySide6.QtWidgets import (
 )
 
 from plumbstudio import __version__
-from plumbstudio.backup import export_workspace_backup, restore_workspace_backup
+from plumbstudio.backup import (
+    export_workspace_backup,
+    restore_workspace_backup,
+    rollback_workspace_files,
+    snapshot_workspace_files,
+)
 from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
 from plumbstudio.queue import EditorialQueue, DEFAULT_WORKSPACE
 from plumbstudio.scheduler import LocalSchedulingAdapter
@@ -296,6 +301,9 @@ class PlumbStudioMainWindow(QMainWindow):
         self.draft_view.set_queue(queue)
         self.draft_view.set_scheduler(scheduler)
         self.schedule_view.set_context(queue, scheduler)
+        # Undo commands hold snapshots of the previous workspace; replaying them
+        # here would write that data over the newly opened one.
+        self.undo_stack.clear()
         self._update_status()
 
     def import_brief_on_launch(self, brief_path: str | Path) -> None:
@@ -569,11 +577,20 @@ class PlumbStudioMainWindow(QMainWindow):
         self._show_message(f"Backed up {len(manifest['files'])} file(s) to {Path(zip_path).name}.")
         return manifest
 
-    def restore_workspace_from(self, zip_path: str | Path) -> list[str]:
-        restored = restore_workspace_backup(
-            zip_path, self._workspace_path.parent, file_map=self._backup_file_map()
-        )
-        self.set_workspace_path(self._workspace_path)
+    def restore_workspace_from(self, zip_path: str | Path) -> Optional[list[str]]:
+        """Restore a backup over the open workspace; returns None if the user cancels."""
+        if not self.draft_view.confirm_discard():
+            return None
+        folder, file_map = self._workspace_path.parent, self._backup_file_map()
+        snapshot = snapshot_workspace_files(folder, file_map)
+        restored = restore_workspace_backup(zip_path, folder, file_map=file_map)
+        try:
+            self.set_workspace_path(self._workspace_path)
+        except Exception as exc:
+            # The archive was intact but its contents don't load: undo the restore.
+            rollback_workspace_files(snapshot)
+            self.set_workspace_path(self._workspace_path)
+            raise ValueError(f"The backup doesn't contain a usable workspace: {exc}") from exc
         self._show_message(f"Restored {len(restored)} file(s) from {Path(zip_path).name}.")
         return restored
 
@@ -594,7 +611,7 @@ class PlumbStudioMainWindow(QMainWindow):
         if path:
             try:
                 self.restore_workspace_from(path)
-            except (OSError, ValueError) as exc:
+            except Exception as exc:  # same policy as open_workspace: never crash the slot
                 QMessageBox.warning(self, "Restore failed", str(exc))
 
     def _export_campaign_markdown_dialog(self) -> None:

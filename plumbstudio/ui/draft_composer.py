@@ -664,10 +664,17 @@ class DraftComposerWidget(QWidget):
                 self._clear_editor()
 
     def select_draft(self, draft_id: str) -> None:
-        for row in range(self.draft_list.count()):
-            if self.draft_list.item(row).data(Qt.UserRole) == draft_id:
-                self.draft_list.setCurrentRow(row)
+        for attempt in range(2):
+            for row in range(self.draft_list.count()):
+                if self.draft_list.item(row).data(Qt.UserRole) == draft_id:
+                    self.draft_list.setCurrentRow(row)
+                    return
+            if attempt or not self._queue.get_draft(draft_id):
                 return
+            # The draft exists but the list filters hide it: show everything.
+            self.status_filter.setCurrentIndex(0)
+            self.channel_filter.setCurrentIndex(0)
+            self.refresh_queue_list()
 
     # -- editor state ------------------------------------------------------
 

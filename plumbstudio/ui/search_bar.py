@@ -49,8 +49,11 @@ class GlobalSearchBar(QWidget):
             ("Social", "social"),
             ("LinkedIn", "linkedin"),
             ("Blog", "blog"),
-            ("Approved", "approved"),
             ("Awaiting review", "awaiting_review"),
+            ("Changes requested", "changes_requested"),
+            ("Approved", "approved"),
+            ("Scheduled", "scheduled"),
+            ("Delivered", "delivered"),
             ("Templates", "template"),
             ("Presets", "preset"),
         ):

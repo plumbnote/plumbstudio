@@ -224,3 +224,126 @@ def test_gui_backup_includes_brief_store_for_custom_workspace(tmp_path):
     with zipfile.ZipFile(tmp_path / "b.zip") as zf:
         assert "briefs.json" in zf.namelist()
     window.close()
+
+
+def _review_window(tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from plumbstudio.ui.main_window import PlumbStudioMainWindow
+
+    QApplication.instance() or QApplication([])
+    window = PlumbStudioMainWindow(
+        workspace_path=str(tmp_path / "workspace.json"),
+        providers_path=tmp_path / "providers.json",
+        settings_path=tmp_path / "settings.json",
+        ui_state_path=tmp_path / "ui_state.ini",
+    )
+    window.load_sample_workspace("field-notes-demo")
+    return window
+
+
+def _zip_with(tmp_path, files):
+    import hashlib
+
+    path = tmp_path / "crafted.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+        zf.writestr(
+            "manifest.json",
+            json.dumps(
+                {
+                    "format_version": 1,
+                    "files": {n: hashlib.sha256(d).hexdigest() for n, d in files.items()},
+                }
+            ),
+        )
+    return path
+
+
+def test_restore_of_unusable_workspace_rolls_back(tmp_path):
+    window = _review_window(tmp_path)
+    before = (tmp_path / "workspace.json").read_bytes()
+    bad = _zip_with(tmp_path, {"workspace.json": b'{"hello": 1}'})
+    with pytest.raises(ValueError):
+        window.restore_workspace_from(bad)
+    assert (tmp_path / "workspace.json").read_bytes() == before
+    assert (tmp_path / "schedules.json").exists()
+    assert len(window.queue.list_drafts()) == len(window.draft_view._queue.list_drafts()) > 0
+    window.close()
+
+
+def test_restore_asks_before_discarding_unsaved_edits(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    window = _review_window(tmp_path)
+    draft = window.queue.list_drafts()[0]
+    window.draft_view.select_draft(draft.draft_id)
+    window.backup_workspace_to(tmp_path / "b.zip")
+    asked = []
+    monkeypatch.setattr(
+        QMessageBox, "question", staticmethod(lambda *a, **k: asked.append(1) or QMessageBox.No)
+    )
+    window.draft_view.body_input.setPlainText("UNSAVED EDIT")
+    assert window.restore_workspace_from(tmp_path / "b.zip") is None
+    assert asked
+    assert window.draft_view.body_input.toPlainText() == "UNSAVED EDIT"
+    window.draft_view._load_draft(window.queue.get_draft(draft.draft_id))
+    window.close()
+
+
+def test_switching_workspace_clears_undo_history(tmp_path):
+    window = _review_window(tmp_path)
+    window.backup_workspace_to(tmp_path / "b.zip")
+    window.draft_view.draft_list.selectAll()
+    assert window.draft_view.bulk_approve(reviewer="qa") > 0
+    assert window.undo_stack.canUndo()
+    window.restore_workspace_from(tmp_path / "b.zip")
+    restored = (tmp_path / "workspace.json").read_bytes()
+    assert not window.undo_stack.canUndo()
+    window.undo()
+    window.redo()
+    assert (tmp_path / "workspace.json").read_bytes() == restored
+    window.close()
+
+
+def test_restore_returns_workspace_to_backup_state(tmp_path):
+    src = tmp_path / "ws"
+    src.mkdir()
+    (src / "workspace.json").write_text('{"drafts": {}}', encoding="utf-8")
+    export_workspace_backup(src, tmp_path / "b.zip")
+    (src / "schedules.json").write_text('{"schedules": []}', encoding="utf-8")
+    restore_workspace_backup(tmp_path / "b.zip", src)
+    assert not (src / "schedules.json").exists()
+
+
+def test_damaged_or_malformed_archives_raise_value_error(tmp_path):
+    good = _zip_with(tmp_path, {"workspace.json": b'{"drafts": {}}' * 50})
+    raw = bytearray(good.read_bytes())
+    start = raw.find(b'{"drafts"')
+    raw[start + 5] ^= 0xFF  # corrupt the stored member -> CRC error on read
+    damaged = tmp_path / "damaged.zip"
+    damaged.write_bytes(bytes(raw))
+    with pytest.raises(ValueError):
+        validate_backup_archive(damaged)
+
+    bad_hash = tmp_path / "bad_hash.zip"
+    with zipfile.ZipFile(bad_hash, "w") as zf:
+        zf.writestr("workspace.json", "{}")
+        zf.writestr("manifest.json", json.dumps({"format_version": 1, "files": {"workspace.json": 123}}))
+    with pytest.raises(ValueError):
+        validate_backup_archive(bad_hash)
+
+
+def test_search_hit_reaches_draft_hidden_by_filters(tmp_path):
+    window = _review_window(tmp_path)
+    dv = window.draft_view
+    drafts = window.queue.list_drafts()
+    hidden = next(d for d in drafts if d.status == "awaiting_review")
+    shown = next(d for d in drafts if d.status != "awaiting_review")
+    dv.select_draft(shown.draft_id)
+    dv.status_filter.setCurrentIndex(dv.status_filter.findData(shown.status))
+    window._on_search_hit("draft", hidden.draft_id)
+    assert dv._current_draft_id == hidden.draft_id
+    window.close()
