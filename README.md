@@ -113,11 +113,40 @@ Workspace data lives in `.plumbstudio/` unless you pass `--workspace`.
 
 With **Use AI generation** on, PlumbStudio reads `~/.plumbnote/providers.json`, the shared file [PlumbCenter](https://github.com/stepan4002/plumbcenter) manages, and resolves keys from the OS keyring, Windows DPAPI or environment variables. If no provider is set up, a key is missing or you're offline, it falls back to the deterministic local templates.
 
+## Configuration
+
+PlumbStudio needs no configuration to run. These environment variables are optional:
+
+| Variable | What it does |
+| --- | --- |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ZAI_API_KEY`, `KILO_API_KEY`, `OLLAMA_API_KEY` | API key for that AI provider, used when the key isn't in the OS keyring |
+| `PLUMBNOTE_HOME` | Folder holding `providers.json` and shared settings (default `~/.plumbnote`) |
+| `PLUMBSTUDIO_VERSION`, `PLUMBSTUDIO_HOME`, `PLUMBSTUDIO_BIN_DIR`, `PLUMBSTUDIO_PYTHON`, `PLUMBSTUDIO_INSTALL_DIR`, `PLUMBSTUDIO_RELEASE_BASE` | Installer settings; see the comments at the top of [install.sh](install.sh) and [install.ps1](install.ps1) |
+
+PlumbStudio doesn't read `.env` files. Set these in your shell, or store keys in the OS keyring through PlumbCenter.
+
+## Project structure
+
+```text
+plumbstudio/          core library and CLI: models, draft generation, review queue, scheduler,
+                      hygiene and readability checks, backups, search, AI providers
+plumbstudio/ui/       the PySide6 desktop app (main window, views, theme, undo)
+tests/                pytest suite, including offscreen Qt GUI tests
+demo/                 a standalone demo that runs without the GUI
+packaging/            PyInstaller build script, icon and Windows version info
+scripts/              screenshot generator for this README
+install.ps1, install.sh   the one-line installers
+```
+
+## Contributing
+
+Issues and pull requests are welcome. Read the [contributing guide](CONTRIBUTING.md) first; report security problems privately as described in [SECURITY.md](SECURITY.md).
+
 ## Development
 
 ```sh
 pip install -e ".[gui]" pytest
-QT_QPA_PLATFORM=offscreen python -m pytest      # 155 tests, including the Qt GUI
+QT_QPA_PLATFORM=offscreen python -m pytest      # 161 tests, including the Qt GUI
 python scripts/capture_screenshots.py           # regenerate the README screenshots
 ```
 

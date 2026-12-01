@@ -33,4 +33,4 @@ python -m pytest -v
 1. Create a feature branch from `main` (e.g., `feat/my-improvement` or `fix/my-bugfix`). Never commit or push directly to `main`.
 2. Keep changes focused, well-typed, and covered by automated tests.
 3. Never commit API keys, local user paths, or `.plumbstudio/` workspace files.
-4. Open a Pull Request against `main` and ensure GitHub Actions CI passes on both `ubuntu-latest` and `windows-latest`.
+4. Open a Pull Request against `main` and make sure GitHub Actions CI passes on Linux, Windows and macOS.
