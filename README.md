@@ -154,6 +154,11 @@ On Windows PowerShell set `$env:QT_QPA_PLATFORM = "offscreen"` first. Build the 
 
 Releases are cut by pushing a `v*` tag. The [release workflow](.github/workflows/release.yml) builds the Windows app, wheel and sdist, writes `SHA256SUMS.txt`, runs both installers against those files on Windows, Ubuntu and macOS, and only then publishes the GitHub Release. See the [release checklist](docs/RELEASE_CHECKLIST.md), [changelog](CHANGELOG.md), [contributing guide](CONTRIBUTING.md) and [security policy](SECURITY.md).
 
+## More from Plumbnote
+
+- **[PlumbCheck](https://github.com/stepan4002/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
+- All projects: [github.com/stepan4002](https://github.com/stepan4002) · [plumbnote.com](https://plumbnote.com)
+
 ## License
 
 [MIT](LICENSE). Built by [Plumbnote](https://plumbnote.com).
