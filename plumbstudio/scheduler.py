@@ -7,10 +7,9 @@ import json
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional, Dict, Any, Union
+from typing import List, Optional, Dict
 
 from .models import DraftItem, ScheduleRecord
-from .queue import EditorialQueue
 
 
 class SchedulingAdapter(ABC):

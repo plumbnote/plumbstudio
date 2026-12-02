@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from plumbstudio.models import Brief, DraftItem, Revision
+from plumbstudio.models import Brief
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.generator import generate_drafts
 

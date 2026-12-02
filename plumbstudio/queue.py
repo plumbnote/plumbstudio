@@ -4,7 +4,7 @@ import difflib
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict
 
 from .models import Brief, DraftItem, Revision, ReviewNote, GuidelineCheck
 from .generator import run_guideline_checks

@@ -6,7 +6,6 @@ multi-select bulk approve/reschedule/export with Undo/Redo support, and
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 
@@ -15,7 +14,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from plumbstudio.generator import generate_drafts
 from plumbstudio.models import BrandGuidelines, Brief
 from plumbstudio.queue import EditorialQueue
-from plumbstudio.scheduler import LocalSchedulingAdapter
 from plumbstudio.scorecard import compute_campaign_scorecard
 
 

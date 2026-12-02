@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Union, Optional, Dict, Any
+from typing import Union, Dict, Any
 
 from .models import Brief, BrandGuidelines
 

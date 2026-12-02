@@ -5,9 +5,7 @@ full offscreen Qt 6 GUI regression tests.
 
 from __future__ import annotations
 
-import json
 import os
-from pathlib import Path
 
 import pytest
 
@@ -18,7 +16,7 @@ from plumbstudio.models import BrandGuidelines, Brief
 from plumbstudio.presets import BrandPreset, PresetManager
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
-from plumbstudio.scheduler import LocalSchedulingAdapter, format_schedules_ics
+from plumbstudio.scheduler import LocalSchedulingAdapter
 
 
 def test_reschedule_and_ics_export_core(tmp_path):

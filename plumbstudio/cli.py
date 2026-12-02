@@ -5,7 +5,6 @@ import sys
 from typing import List, Optional
 
 from . import __version__
-from .models import Brief
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
 from .queue import EditorialQueue

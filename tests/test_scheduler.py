@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from plumbstudio.models import Brief, DraftItem, Revision
+from plumbstudio.models import Brief
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.scheduler import LocalSchedulingAdapter
 from plumbstudio.generator import generate_drafts
