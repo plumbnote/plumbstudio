@@ -14,4 +14,4 @@
 
 ## Reporting a Vulnerability
 
-Please do not open a public issue for security vulnerabilities. Report security concerns privately via GitHub Security Advisories on this repository or by contacting `security@plumbnote.com`. We aim to acknowledge reports within 48 hours and provide a fix timeline promptly.
+Please do not open a public issue for security vulnerabilities. Report security concerns privately through [GitHub private vulnerability reporting](https://github.com/stepan4002/plumbstudio/security/advisories/new) on this repository, or by email to `hello@plumbnote.com` with "Security" in the subject. We aim to acknowledge reports within 48 hours and provide a fix timeline promptly.
