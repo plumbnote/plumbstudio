@@ -8,6 +8,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ._io import write_json_atomic
+
 
 @dataclass
 class ChecklistItem:
@@ -67,8 +69,7 @@ class ReviewChecklistStore:
         self.items = [ChecklistItem.from_dict(entry) for entry in raw if isinstance(entry, dict)]
 
     def save(self) -> None:
-        payload = {"items": [item.to_dict() for item in self.items]}
-        self.checklist_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        write_json_atomic(self.checklist_path, {"items": [item.to_dict() for item in self.items]})
 
     def add_item(self, label: str, required: bool = True) -> ChecklistItem:
         cleaned = label.strip()

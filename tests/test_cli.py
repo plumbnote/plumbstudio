@@ -304,7 +304,7 @@ class TestCLI(unittest.TestCase):
         result = self.run_cli(["deliver", schedule_id])
 
         self.assertEqual(result.returncode, 0, f"stderr: {result.stderr}")
-        self.assertIn("Delivered schedule", result.stdout)
+        self.assertIn("as posted", result.stdout)
 
     def test_deliver_all_due(self):
         """Test deliver --all-due."""
@@ -331,7 +331,7 @@ class TestCLI(unittest.TestCase):
         result = self.run_cli(["deliver", "--all-due"])
 
         self.assertEqual(result.returncode, 0, f"stderr: {result.stderr}")
-        self.assertIn("Delivered schedule", result.stdout)
+        self.assertIn("as posted", result.stdout)
 
     def test_schedules_command(self):
         """Test the schedules command."""
@@ -392,7 +392,7 @@ class TestCLI(unittest.TestCase):
         # Deliver all due as of after scheduled time
         result = self.run_cli(["deliver", "--all-due", "--as-of", "2026-12-02T00:00:00Z"])
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.count("Delivered schedule"), 2)
+        self.assertEqual(result.stdout.count("as posted"), 2)
 
         # Verify queue reflects delivered status
         delivered_queue = self.run_cli(["queue", "--status", "delivered"])

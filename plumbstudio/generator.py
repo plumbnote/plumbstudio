@@ -1,5 +1,6 @@
 """Channel-specific draft generation with automated guideline checks."""
 
+import re
 from pathlib import Path
 from typing import List, Optional, Tuple, Union
 from .models import Brief, DraftItem, Revision, GuidelineCheck
@@ -68,53 +69,132 @@ def generate_drafts(
     return drafts
 
 
-def _generate_channel_copy(brief: Brief, channel: str) -> Tuple[str, Optional[str]]:
-    """Generate copy for a specific channel."""
-    product = brief.product
-    benefit = brief.benefit
-    cta = brief.cta
-    audience = brief.audience
-    product_facts = brief.product_facts
-    audience_notes = brief.audience_notes
-    brand_voice = brief.brand.voice if brief.brand else ""
+def _sentence(text: str) -> str:
+    """Trim and end with punctuation so joined brief fields read as sentences."""
+    text = " ".join(str(text).split())
+    return text if not text or text[-1] in ".!?" else text + "."
 
-    # Build context string for richer copy
-    facts_str = " ".join(product_facts) if product_facts else ""
-    context = f"{facts_str} {audience_notes}".strip()
+
+def _bullets(items: List[str], mark: str = "-") -> str:
+    return "\n".join(f"{mark} {' '.join(str(item).split())}" for item in items if str(item).strip())
+
+
+def _generate_channel_copy(brief: Brief, channel: str) -> Tuple[str, Optional[str]]:
+    """Arrange the brief into channel copy.
+
+    Offline templates only place the user's own words: no adjectives, numbers or
+    claims are added, so the result is grounded in the brief by construction.
+    Brand voice is not applied here (that takes a writer or the AI option).
+    """
+    product = " ".join(brief.product.split())
+    benefit = _sentence(brief.benefit)
+    cta = _sentence(brief.cta)
+    audience = " ".join(brief.audience.split())
+    facts = [f for f in brief.product_facts if str(f).strip()]
+    notes = _sentence(brief.audience_notes)
 
     if channel == "Email":
         subject = f"Meet {product}"
-        body = f"Meet {product}. {benefit} {cta}"
-        if context:
-            body = f"{body} {context}"
+        parts = [f"Meet {product}. {benefit}"]
+        if facts:
+            parts.append("What you get:\n" + _bullets(facts))
+        parts.append(cta)
+        body = "\n\n".join(parts)
 
     elif channel == "Social":
         subject = None
         body = f"{audience}: {benefit} Discover {product}. {cta}"
-        if context:
-            body = f"{body} {context}"
+        # Add facts only while the post still fits the channel limit.
+        limits = brief.brand.channel_max_lengths if brief.brand else {}
+        limit = limits.get("Social", 280)
+        for fact in facts:
+            longer = f"{body} {_sentence(fact)}"
+            if len(longer) > limit:
+                break
+            body = longer
 
     elif channel == "LinkedIn":
         subject = None
-        body = f"{audience}, {benefit} Learn more about {product}. {cta}"
-        if brand_voice:
-            body = f"[{brand_voice}] {body}"
-        if context:
-            body = f"{body} {context}"
+        parts = [f"{audience}: {benefit}"]
+        if facts:
+            parts.append(f"{product} in brief:\n" + _bullets(facts))
+        else:
+            parts.append(f"Learn more about {product}.")
+        parts.append(cta)
+        body = "\n\n".join(parts)
 
     elif channel == "Blog":
-        subject = f"Introducing {product}: {benefit}"
-        body = f"# {subject}\n\n{benefit}\n\n{cta}"
-        if product_facts:
-            body += "\n\n**Key features:**\n" + "\n".join(f"- {fact}" for fact in product_facts)
-        if audience_notes:
-            body += f"\n\n**Perfect for:** {audience_notes}"
+        subject = f"Introducing {product}: {benefit.rstrip('.!?')}"
+        parts = [f"# {subject}", benefit]
+        if facts:
+            parts.append("## Key features\n\n" + _bullets(facts))
+        if notes:
+            parts.append(f"## Who it's for\n\n{notes}")
+        parts.append(cta)
+        body = "\n\n".join(parts)
 
     else:
         subject = None
         body = f"{product}: {benefit} {cta}"
 
     return body, subject
+
+
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*(\s?%|x\b|×)?")
+# Claims a reviewer must be able to trace to the brief. Kept deliberately short:
+# each pattern is a kind of statement that is false unless someone supplied it.
+_CLAIM_RE = re.compile(
+    r"\b(?:certified|certification|accredited|compliant|compliance|iso\s?\d+|soc\s?[12]|hipaa|gdpr|"
+    r"fda|patented|patent[- ]pending|"
+    r"award[- ]winning|awards?|best[- ]selling|number one|top[- ]rated|market[- ]leading|"
+    r"world'?s (?:first|best|leading)|"
+    r"guaranteed?|risk[- ]free|money[- ]back|clinically|scientifically|proven|"
+    r"doctor[- ]recommended|"
+    r"trusted by|loved by|customers (?:say|love)|testimonials?|five[- ]star|rated)\b"
+    r"|#\s?1\b",
+    re.IGNORECASE,
+)
+_QUOTE_RE = re.compile(r"[\"“][^\"”\n]{15,}[\"”]\s*[-–—]\s*\w+")
+
+
+def _brief_source_text(brief: Brief) -> str:
+    """Everything the user stated as fact, lower-cased with single spaces."""
+    parts = [brief.product, brief.benefit, brief.cta, brief.audience, brief.audience_notes]
+    parts.extend(str(f) for f in brief.product_facts)
+    return " ".join(" ".join(parts).lower().split())
+
+
+def find_unsupported_claims(brief: Brief, text: str) -> List[str]:
+    """Return numbers, claim words and attributed quotes in ``text`` that the brief does not contain.
+
+    shortcut: lexical match only, it cannot judge paraphrased claims ("the safest");
+    upgrade to a reviewed claim list per brand if that matters.
+    """
+    source = _brief_source_text(brief)
+    source_numbers = {m.group(0).strip() for m in _NUMBER_RE.finditer(source)}
+    source_digits = {re.sub(r"[^\d.,]", "", n) for n in source_numbers}
+    found: List[str] = []
+
+    def add(item: str) -> None:
+        item = " ".join(item.split())
+        if item and item.lower() not in (f.lower() for f in found):
+            found.append(item)
+
+    for match in _NUMBER_RE.finditer(text or ""):
+        token = match.group(0).strip()
+        digits = re.sub(r"[^\d.,]", "", token)
+        if digits in source_digits:
+            continue
+        if len(digits) == 1 and not match.group(1):
+            continue  # "3 steps", list numbering: not a figure worth blocking on
+        add(token)
+    for match in _CLAIM_RE.finditer(text or ""):
+        if " ".join(match.group(0).lower().split()) not in source:
+            add(match.group(0))
+    for match in _QUOTE_RE.finditer(text or ""):
+        if " ".join(match.group(0).lower().split()) not in source:
+            add("attributed quote")
+    return found
 
 
 def run_guideline_checks(
@@ -128,10 +208,6 @@ def run_guideline_checks(
 
     # Check 1: Banned terms
     banned_terms = brief.brand.banned_terms if brief.brand else []
-    if brief.editorial_guidelines:
-        # Could parse additional banned terms from editorial guidelines
-        pass
-
     found_banned = [term for term in banned_terms if term.lower() in body.lower()]
     if found_banned:
         checks.append(GuidelineCheck(
@@ -187,6 +263,19 @@ def run_guideline_checks(
             passed=audience_present,
             detail=f"Audience '{brief.audience}' {'found' if audience_present else 'missing'} in body"
         ))
+
+    # Check 6: nothing stated as fact that the brief does not contain
+    unsupported = find_unsupported_claims(brief, f"{subject or ''}\n{body}")
+    checks.append(GuidelineCheck(
+        rule="unsupported_claims",
+        passed=not unsupported,
+        detail=(
+            "Not in the brief: " + ", ".join(unsupported[:8])
+            + ". Add the fact to the brief or remove it from the copy"
+            if unsupported
+            else "No figures or claims beyond the brief"
+        ),
+    ))
 
     return checks
 

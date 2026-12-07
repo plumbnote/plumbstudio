@@ -682,6 +682,7 @@ def _copy_prompt(brief: Any, channel: str) -> str:
     lines = [
         "Write marketing copy as JSON only.",
         'Schema: {"subject": string or null, "body": string}',
+        GROUNDING_RULE,
         f"Channel: {channel}",
         f"Product (use this exact name): {getattr(brief, 'product', '')}",
         f"Benefit: {getattr(brief, 'benefit', '')}",
@@ -705,6 +706,15 @@ def _copy_prompt(brief: Any, channel: str) -> str:
     else:
         lines.append("Set subject to null.")
     return "\n".join(lines)
+
+
+# Sent with every request; the same rule is enforced afterwards by the
+# unsupported_claims guideline check, because a model can ignore instructions.
+GROUNDING_RULE = (
+    "Use only the facts given below. Do not invent statistics, numbers, prices, performance "
+    "figures, customer quotes, testimonials, awards, certifications, compliance claims or "
+    "guarantees. If a detail is not provided, leave it out."
+)
 
 
 def _read_response(request: urllib.request.Request) -> str:

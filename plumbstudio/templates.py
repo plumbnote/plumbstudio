@@ -11,6 +11,9 @@ from .models import Brief
 from .queue import EditorialQueue
 from .scheduler import LocalSchedulingAdapter
 
+# Shown wherever the approver appears, so sample approvals never look like a real sign-off.
+SAMPLE_REVIEWER = "Sample data (not a real reviewer)"
+
 STARTER_TEMPLATES: List[Dict[str, Any]] = [
     {
         "id": "field-notes-demo",
@@ -47,7 +50,7 @@ STARTER_TEMPLATES: List[Dict[str, Any]] = [
             "product_facts": [
                 "Sub-second anomaly alerts",
                 "Zero-code CSV and warehouse connectors",
-                "SOC 2 Type II compliant",
+                "Per-region dashboards for every team lead",
             ],
             "audience_notes": "VP Ops and team leads tired of manual weekly spreadsheets.",
             "editorial_guidelines": "Use active verbs; cite specific capabilities without hype.",
@@ -116,7 +119,7 @@ def populate_sample_workspace(
     schedules_created = 0
     if drafts:
         first = drafts[0]
-        queue.approve(first.draft_id, reviewer="sample-lead", note="Approved starter draft")
+        queue.approve(first.draft_id, reviewer=SAMPLE_REVIEWER, note="Sample data: approved automatically")
         if scheduler is not None:
             when = (
                 (datetime.now(timezone.utc) + timedelta(hours=2))

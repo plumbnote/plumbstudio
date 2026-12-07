@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ._io import write_json_atomic
 from .models import BrandGuidelines
 
 
@@ -104,8 +105,15 @@ class PresetManager:
         if not self.presets_path.exists():
             self.presets = {p.preset_id: p for p in builtin_presets()}
             return
-        data = json.loads(self.presets_path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(self.presets_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            # Damaged presets must not stop the app from opening: use the built-ins.
+            self.presets = {p.preset_id: p for p in builtin_presets()}
+            return
         raw_list = data.get("presets", []) if isinstance(data, dict) else data
+        if not isinstance(raw_list, list):
+            raw_list = []
         self.presets = {}
         for entry in raw_list:
             if isinstance(entry, dict):
@@ -113,8 +121,7 @@ class PresetManager:
                 self.presets[preset.preset_id] = preset
 
     def save(self) -> None:
-        payload = {"presets": [p.to_dict() for p in self.presets.values()]}
-        self.presets_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        write_json_atomic(self.presets_path, {"presets": [p.to_dict() for p in self.presets.values()]})
 
     def list_presets(self) -> List[BrandPreset]:
         return list(self.presets.values())

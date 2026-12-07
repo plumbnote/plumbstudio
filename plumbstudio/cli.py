@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from pathlib import Path
 from typing import List, Optional
 
 from . import __version__
@@ -9,12 +10,18 @@ from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
 from .queue import EditorialQueue
 from .scheduler import LocalSchedulingAdapter
+from .brief_store import store_for_workspace
+from .exporter import write_campaign_html, write_campaign_markdown
 
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="plumbstudio",
         description="PlumbStudio - A draft and approval workflow for marketing teams",
+        epilog=(
+            "PlumbStudio schedules approved copy and exports it; it does not publish to any "
+            "channel. 'mark-posted' only records that you posted it yourself."
+        ),
     )
     parser.add_argument(
         "--version", action="version", version=f"plumbstudio {__version__}"
@@ -73,16 +80,24 @@ def create_parser() -> argparse.ArgumentParser:
     sched_parser.add_argument("draft_id", help="Draft ID to schedule")
     sched_parser.add_argument("--at", required=True, help="ISO-8601 datetime to schedule for")
 
-    # deliver command
-    deliver_parser = subparsers.add_parser("deliver", help="Deliver due schedules")
-    deliver_parser.add_argument("schedule_id", nargs="?", help="Specific schedule ID to deliver")
-    deliver_parser.add_argument("--all-due", action="store_true", help="Deliver all due schedules")
+    # mark-posted command ("deliver" is the pre-1.2 name, kept so scripts keep working)
+    deliver_parser = subparsers.add_parser(
+        "mark-posted",
+        aliases=["deliver"],
+        help="Record that scheduled copy was posted (nothing is sent)",
+    )
+    deliver_parser.add_argument("schedule_id", nargs="?", help="Specific schedule ID to mark as posted")
+    deliver_parser.add_argument("--all-due", action="store_true", help="Mark every due schedule as posted")
     deliver_parser.add_argument("--as-of", help="ISO-8601 datetime to check due schedules (default: now)")
 
     # schedules command
     schedules_parser = subparsers.add_parser("schedules", help="List schedules")
     schedules_parser.add_argument("--status", help="Filter by status")
     schedules_parser.add_argument("--channel", help="Filter by channel")
+
+    # export command
+    export_parser = subparsers.add_parser("export", help="Export the campaign or its schedule to a file")
+    export_parser.add_argument("path", help="Output file: .md, .html, .ics, .csv or .json")
 
     # gui command
     gui_parser = subparsers.add_parser("gui", help="Launch the PlumbStudio native Qt 6 desktop app")
@@ -100,9 +115,23 @@ def main(args: Optional[List[str]] = None) -> int:
     if parsed.command == "gui":
         return cmd_gui(parsed)
 
-    # Initialize queue and scheduler
+    try:
+        return _dispatch(parsed)
+    except (ValueError, OSError) as exc:
+        # Bad input and unreadable files are user errors, not crashes.
+        print(f"plumbstudio: error: {exc}", file=sys.stderr)
+        return 2
+
+
+def _dispatch(parsed: argparse.Namespace) -> int:
     queue = EditorialQueue(parsed.workspace)
-    scheduler = LocalSchedulingAdapter(parsed.workspace.replace("workspace.json", "schedules.json"))
+    workspace = Path(parsed.workspace)
+    # Same layout as the desktop app, so both open each other's workspaces.
+    if workspace.name == "workspace.json":
+        schedules_path = workspace.with_name("schedules.json")
+    else:
+        schedules_path = workspace.with_name(f"{workspace.stem}.schedules.json")
+    scheduler = LocalSchedulingAdapter(str(schedules_path))
 
     if parsed.command == "generate":
         return cmd_generate(parsed, queue)
@@ -118,13 +147,11 @@ def main(args: Optional[List[str]] = None) -> int:
         return cmd_approve(parsed, queue)
     elif parsed.command == "schedule":
         return cmd_schedule(parsed, queue, scheduler)
-    elif parsed.command == "deliver":
+    elif parsed.command in ("mark-posted", "deliver"):
         return cmd_deliver(parsed, queue, scheduler)
     elif parsed.command == "schedules":
         return cmd_schedules(parsed, scheduler)
-    else:
-        parser.print_help()
-        return 1
+    return cmd_export(parsed, queue, scheduler)
 
 
 def cmd_gui(parsed: argparse.Namespace) -> int:
@@ -160,6 +187,8 @@ def cmd_generate(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
         brief.brand = brand
 
     drafts = generate_drafts(brief, parsed.channels)
+    # Saved so later revisions are checked against the same brief.
+    store_for_workspace(queue.workspace_path).save_brief(brief)
     queue.enqueue(drafts)
 
     for draft in drafts:
@@ -279,7 +308,7 @@ def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Lo
         if draft:
             draft.status = "delivered"
             queue.save()
-        print(f"Delivered schedule {parsed.schedule_id}")
+        print(f"Marked schedule {parsed.schedule_id} as posted (recorded only; nothing was sent)")
     elif parsed.all_due:
         delivered = scheduler.deliver_due(parsed.as_of)
         if delivered:
@@ -289,11 +318,14 @@ def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Lo
                 if draft:
                     draft.status = "delivered"
                     updated = True
-                print(f"Delivered schedule {schedule.schedule_id} (draft {schedule.draft_id})")
+                print(
+                    f"Marked schedule {schedule.schedule_id} as posted "
+                    f"(draft {schedule.draft_id}; recorded only, nothing was sent)"
+                )
             if updated:
                 queue.save()
         else:
-            print("No due schedules to deliver.")
+            print("No due schedules to mark as posted.")
     else:
         print("Either provide a schedule_id or use --all-due", file=sys.stderr)
         return 1
@@ -312,11 +344,29 @@ def cmd_schedules(parsed: argparse.Namespace, scheduler: LocalSchedulingAdapter)
         print(f"  Draft: {schedule.draft_id}, Revision: {schedule.revision}")
         print(f"  Scheduled for: {schedule.scheduled_for}")
         if schedule.delivered_at:
-            print(f"  Delivered at: {schedule.delivered_at}")
+            print(f"  Marked posted at: {schedule.delivered_at}")
         if schedule.receipt:
             print(f"  Receipt: {schedule.receipt}")
         if schedule.error:
             print(f"  Error: {schedule.error}")
         print()
 
+    return 0
+
+def cmd_export(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: LocalSchedulingAdapter) -> int:
+    target = Path(parsed.path)
+    writers = {
+        ".md": lambda: write_campaign_markdown(target, queue.list_drafts(), scheduler.list_schedules()),
+        ".html": lambda: write_campaign_html(target, queue.list_drafts(), scheduler.list_schedules()),
+        ".ics": lambda: scheduler.export_ics(target),
+        ".csv": lambda: scheduler.export_csv(target),
+        ".json": lambda: scheduler.export_json(target),
+    }
+    writer = writers.get(target.suffix.lower())
+    if writer is None:
+        raise ValueError(f"Unsupported export type {target.suffix!r}. Use .md, .html, .ics, .csv or .json.")
+    if target.resolve() in (queue.workspace_path.resolve(), scheduler.workspace_path.resolve()):
+        raise ValueError("Refusing to export over the live workspace file; choose another name.")
+    writer()
+    print(f"Exported {target}")
     return 0

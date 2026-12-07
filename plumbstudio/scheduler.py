@@ -1,15 +1,45 @@
-"""Scheduling adapters for delivering approved drafts."""
+"""Local scheduling of approved drafts.
+
+PlumbStudio keeps a calendar of when approved copy should go out and lets you
+tick items off. It has no publishing integration: the ``delivered`` status
+means "a person marked this as posted".
+"""
 
 from __future__ import annotations
 
 import csv
-import json
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional, Dict
 
-from .models import DraftItem, ScheduleRecord
+from ._io import read_json, write_json_atomic
+from .models import DraftItem, ScheduleRecord, status_label
+
+# PlumbStudio schedules and tracks; it never posts anywhere. This is the receipt
+# stored when a schedule is ticked off, so exports cannot be read as proof of sending.
+MANUAL_RECEIPT = "marked posted manually in PlumbStudio (nothing was sent)"
+
+
+def parse_utc(value: str) -> Optional[datetime]:
+    """Parse an ISO-8601 timestamp as UTC (naive values are UTC); None if invalid."""
+    try:
+        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def normalize_utc(value: str) -> str:
+    """Return ``value`` as ``YYYY-MM-DDTHH:MM:SSZ`` or raise an actionable ValueError."""
+    parsed = parse_utc(value)
+    if parsed is None:
+        raise ValueError(
+            f"Invalid date/time {value!r}. Use ISO-8601, for example 2026-12-01T10:00:00Z."
+        )
+    return parsed.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 class SchedulingAdapter(ABC):
@@ -83,10 +113,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
             ValueError: If draft is not approved or latest revision doesn't match approved.
         """
         self._validate_draft_approved(draft)
-
-        latest_revision = draft.latest_revision
-        if latest_revision is None:
-            raise ValueError(f"Draft {draft.draft_id} has no revisions")
+        scheduled_for = normalize_utc(scheduled_for)
 
         schedule = ScheduleRecord(
             draft_id=draft.draft_id,
@@ -110,7 +137,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
 
         schedule.status = "delivered"
         schedule.delivered_at = datetime.utcnow().isoformat() + "Z"
-        schedule.receipt = receipt
+        schedule.receipt = receipt or MANUAL_RECEIPT
         self.save()
         return schedule
 
@@ -126,31 +153,26 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         return schedule
 
     def deliver_due(self, as_of: Optional[str] = None) -> List[ScheduleRecord]:
+        """Mark every due schedule as posted. Nothing is sent: this only records the tick-off.
+
+        ``as_of`` is an ISO-8601 datetime (default: now). Returns the records that were marked.
         """
-        Deliver all schedules that are due.
-
-        Args:
-            as_of: ISO-8601 datetime string. Defaults to now.
-
-        Returns:
-            List of schedules that were delivered.
-        """
-        if as_of is None:
-            as_of = datetime.utcnow().isoformat() + "Z"
-
-        as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        as_of_dt = datetime.now(timezone.utc) if as_of is None else parse_utc(as_of)
+        if as_of_dt is None:
+            raise ValueError(
+                f"Invalid date/time {as_of!r}. Use ISO-8601, for example 2026-12-01T10:00:00Z."
+            )
         delivered = []
 
         for schedule in self.schedules.values():
             if schedule.status != "scheduled":
                 continue
-
-            scheduled_for_dt = datetime.fromisoformat(schedule.scheduled_for.replace("Z", "+00:00"))
-            if scheduled_for_dt <= as_of_dt:
-                # Mark as delivered
+            # An unreadable time (hand-edited file) is left pending, not guessed.
+            scheduled_for_dt = parse_utc(schedule.scheduled_for)
+            if scheduled_for_dt is not None and scheduled_for_dt <= as_of_dt:
                 schedule.status = "delivered"
                 schedule.delivered_at = datetime.utcnow().isoformat() + "Z"
-                schedule.receipt = f"delivered_at_{schedule.delivered_at}"
+                schedule.receipt = MANUAL_RECEIPT
                 delivered.append(schedule)
 
         if delivered:
@@ -175,9 +197,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         if schedule.status == "delivered":
             raise ValueError(f"Schedule {schedule_id} is already delivered and cannot be rescheduled")
 
-        # Validate ISO-8601 format
-        datetime.fromisoformat(new_scheduled_for.replace("Z", "+00:00"))
-        schedule.scheduled_for = new_scheduled_for
+        schedule.scheduled_for = normalize_utc(new_scheduled_for)
         schedule.status = "scheduled"
         schedule.error = None
         self.save()
@@ -191,7 +211,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         return target
 
     def export_csv(self, path: str | Path) -> Path:
-        """Export schedule and delivery history to a CSV file."""
+        """Export the schedule to a CSV file (cells neutralised against formula injection)."""
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         fieldnames = [
@@ -210,48 +230,60 @@ class LocalSchedulingAdapter(SchedulingAdapter):
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
             for schedule in self.schedules.values():
-                writer.writerow(schedule.to_dict())
+                writer.writerow({k: csv_safe(v) for k, v in schedule.to_dict().items()})
         return target
 
     def export_json(self, path: str | Path) -> Path:
-        """Export schedule and delivery history to a JSON file."""
+        """Export the schedule to a JSON file."""
         target = Path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"schedules": [s.to_dict() for s in self.schedules.values()]}
-        with open(target, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
+        write_json_atomic(target, {"schedules": [s.to_dict() for s in self.schedules.values()]})
         return target
 
     def save(self) -> None:
         """Save schedules to workspace file."""
-        data = {
-            "schedules": {sid: schedule.to_dict() for sid, schedule in self.schedules.items()}
-        }
-        with open(self.workspace_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        write_json_atomic(
+            self.workspace_path,
+            {"schedules": {sid: schedule.to_dict() for sid, schedule in self.schedules.items()}},
+        )
 
     def load(self) -> None:
         """Load schedules from workspace file."""
         if not self.workspace_path.exists():
             self.schedules = {}
             return
+        data = read_json(self.workspace_path)
+        try:
+            self.schedules = {
+                sid: ScheduleRecord.from_dict(schedule_data)
+                for sid, schedule_data in data.get("schedules", {}).items()
+            }
+        except (AttributeError, TypeError) as exc:
+            raise ValueError(
+                f"{self.workspace_path} is not a PlumbStudio schedule file ({exc})."
+            ) from exc
 
-        with open(self.workspace_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
 
-        self.schedules = {
-            sid: ScheduleRecord.from_dict(schedule_data)
-            for sid, schedule_data in data.get("schedules", {}).items()
-        }
+def csv_safe(value: object) -> object:
+    """Prefix text a spreadsheet would run as a formula (=, +, -, @, tab, CR) with a quote."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
 
 
-def _ics_escape(value: str) -> str:
+def _ics_text(value: object) -> str:
+    """Escape a TEXT value per RFC 5545 and drop control characters that could start a new line."""
+    text = "".join(ch for ch in str(value).replace("\r\n", "\n").replace("\r", "\n") if ch == "\n" or ch >= " ")
     return (
-        value.replace("\\", "\\\\")
+        text.replace("\\", "\\\\")
         .replace(";", "\\;")
         .replace(",", "\\,")
         .replace("\n", "\\n")
     )
+
+
+def _ics_token(value: object) -> str:
+    """Reduce an id to characters that are safe in a UID."""
+    return "".join(ch for ch in str(value) if ch.isalnum() or ch in "-_") or "unknown"
 
 
 def format_schedules_ics(schedules: List[ScheduleRecord]) -> str:
@@ -264,17 +296,19 @@ def format_schedules_ics(schedules: List[ScheduleRecord]) -> str:
         "CALSCALE:GREGORIAN",
     ]
     for rec in schedules:
-        try:
-            start_dt = datetime.fromisoformat(rec.scheduled_for.replace("Z", "+00:00")).astimezone(timezone.utc)
-        except ValueError:
-            start_dt = datetime.now(timezone.utc)
+        start_dt = parse_utc(rec.scheduled_for)
+        if start_dt is None:  # never invent a date for an unreadable record
+            continue
         end_dt = start_dt + timedelta(minutes=30)
-        summary = _ics_escape(f"[PlumbStudio] {rec.channel} — Draft {rec.draft_id} (v{rec.revision})")
-        desc = _ics_escape(f"Status: {rec.status} | Adapter: {rec.adapter} | Schedule ID: {rec.schedule_id}")
+        summary = _ics_text(f"[PlumbStudio] Post {rec.channel} draft {rec.draft_id} (v{rec.revision})")
+        desc = _ics_text(
+            f"Reminder to publish this approved copy yourself; PlumbStudio does not post it. "
+            f"Status: {status_label(rec.status)} | Schedule ID: {rec.schedule_id}"
+        )
         lines.extend(
             [
                 "BEGIN:VEVENT",
-                f"UID:{rec.schedule_id}@plumbstudio.plumbnote.com",
+                f"UID:{_ics_token(rec.schedule_id)}@plumbstudio.plumbnote.com",
                 f"DTSTAMP:{now_stamp}",
                 f"DTSTART:{start_dt.strftime('%Y%m%dT%H%M%SZ')}",
                 f"DTEND:{end_dt.strftime('%Y%m%dT%H%M%SZ')}",

@@ -143,3 +143,27 @@ def _brief_items(data: Any) -> List[Dict[str, Any]]:
 
 def _copy_brief(item: Dict[str, Any]) -> Brief:
     return Brief.from_dict(dict(item))
+
+
+# What BriefStore raises for unreadable or malformed files.
+STORE_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError)
+
+
+def store_for_workspace(workspace_path: PathLike) -> BriefStore:
+    """Return the brief store that belongs to a workspace file.
+
+    BriefStore appends ``.plumbstudio`` itself, so a workspace already inside
+    that folder is rooted one level up.
+    """
+    folder = Path(workspace_path).parent
+    if folder.name == ".plumbstudio":
+        folder = folder.parent
+    return BriefStore(folder)
+
+
+def find_saved_brief(workspace_path: PathLike, brief_id: str) -> Optional[Brief]:
+    """Return the saved brief, or None when it is missing or unreadable."""
+    try:
+        return store_for_workspace(workspace_path).load_brief(brief_id)
+    except STORE_ERRORS:
+        return None

@@ -30,23 +30,12 @@ from PySide6.QtWidgets import (
 
 from plumbstudio.models import ScheduleRecord
 from plumbstudio.queue import EditorialQueue
-from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.scheduler import LocalSchedulingAdapter, parse_utc as _parse_utc
 from plumbstudio.ui.checklist_widget import PrePublishChecklistWidget
 from plumbstudio.ui.theme import status_pill_colors
 
 COLUMNS = ("When (UTC)", "Channel", "Draft", "Revision", "Status", "Schedule ID")
 STATUS_COLUMN = 4
-
-
-def _parse_utc(value: str) -> Optional[datetime]:
-    """Parse an ISO-8601 timestamp; naive values are taken as UTC."""
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 class ScheduleBoardWidget(QWidget):
