@@ -68,9 +68,10 @@ def test_campaign_markdown_and_html_export(tmp_path):
     md = export_campaign_markdown(queue.list_drafts(), schedules=scheduler.list_schedules())
     assert "# PlumbStudio Campaign Export" in md
     assert "## Channel Drafts" in md
-    assert "## Delivery Schedule" in md
+    assert "## Schedule" in md
     assert rec.schedule_id in md
-    assert "Field Notes <Kit>" in md
+    # Raw HTML from a brief must not become live markup in a rendered Markdown export
+    assert "Field Notes &lt;Kit>" in md and "<Kit>" not in md
 
     html_doc = export_campaign_html(queue.list_drafts(), schedules=scheduler.list_schedules())
     assert "<!DOCTYPE html>" in html_doc

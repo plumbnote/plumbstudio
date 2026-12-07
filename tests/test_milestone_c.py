@@ -203,9 +203,9 @@ def test_full_regression_palette_live_reload_undo_and_export(tmp_path):
     md_text = md_path.read_text(encoding="utf-8")
     html_text = html_path.read_text(encoding="utf-8")
     assert "Field Notes Kit" in md_text
-    assert "## Delivery Schedule" in md_text
+    assert "## Schedule" in md_text
     assert "<!DOCTYPE html>" in html_text
     assert "Field Notes Kit" in html_text
-    assert "Delivery Schedule" in html_text
+    assert "<h2>Schedule</h2>" in html_text
 
     window.close()

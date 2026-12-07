@@ -200,3 +200,135 @@ def test_revision_without_a_brief_does_not_pretend_to_pass(tmp_path):
     rules = {c.rule: c for c in revised.latest_revision.checks}
     assert not rules["brief_reference"].passed
     assert "required_product" not in rules and "required_cta" not in rules
+
+
+# -- exports ----------------------------------------------------------------
+
+
+def test_csv_export_neutralises_formula_cells(tmp_path):
+    scheduler = LocalSchedulingAdapter(str(tmp_path / "schedules.json"))
+    scheduler.schedules = {
+        "s1": ScheduleRecord(
+            schedule_id="s1",
+            channel='=HYPERLINK("http://evil.example","Email")',
+            scheduled_for="2026-12-01T10:00:00Z",
+            error="@SUM(1+1)",
+            receipt="-2+3",
+        )
+    }
+    with open(scheduler.export_csv(tmp_path / "out.csv"), newline="", encoding="utf-8") as handle:
+        row = next(csv.DictReader(handle))
+    assert row["channel"].startswith("'=") and row["error"].startswith("'@") and row["receipt"].startswith("'-")
+    assert row["revision"] == "0"  # numbers are left alone
+    assert csv_safe("plain text") == "plain text"
+
+
+def test_ics_export_cannot_be_broken_out_of_by_field_content():
+    ics = format_schedules_ics(
+        [
+            ScheduleRecord(
+                schedule_id="s1\r\nATTENDEE:mailto:evil@example.com",
+                draft_id="d1",
+                channel="Email\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Injected",
+                scheduled_for="2026-12-01T10:00:00Z",
+            ),
+            ScheduleRecord(schedule_id="s2", scheduled_for="not a date"),
+        ]
+    )
+    lines = ics.split("\r\n")
+    assert lines.count("BEGIN:VEVENT") == 1 and lines.count("END:VEVENT") == 1
+    assert not any(line.startswith(("ATTENDEE", "SUMMARY:Injected")) for line in lines)
+    assert all("\r" not in line and "\n" not in line for line in lines)
+    assert "does not post" in ics
+
+
+def test_markdown_export_contains_user_text(tmp_path):
+    from plumbstudio.exporter import export_campaign_markdown
+
+    queue, draft = _approved_draft(tmp_path)
+    queue.revise(
+        draft.draft_id,
+        "Hello\n## Schedule\n| a | b |\n<script>alert(1)</script>",
+        author="me`\n# Owned",
+        subject="Subject | with pipe\n# heading",
+    )
+    draft.channel = "Email | x\n# Injected"
+    md = export_campaign_markdown(queue.list_drafts(), [ScheduleRecord(channel="A|B\nC", scheduled_for="x|y")])
+    lines = md.splitlines()
+    assert [line for line in lines if line.startswith("# ")] == ["# PlumbStudio Campaign Export"]
+    assert lines.count("## Schedule") == 1
+    assert "> ## Schedule" in lines and "<script>" not in md
+    row = next(line for line in lines if line.startswith("| `"))
+    assert row.count(" | ") == 6  # injected pipes are escaped, the table keeps 7 columns
+
+
+def test_cli_export_writes_each_format_and_protects_the_workspace(tmp_path, capsys):
+    assert _cli(tmp_path, "generate", _brief_file(tmp_path)) == 0
+    for name in ("c.md", "c.html", "c.ics", "c.csv", "c.json"):
+        assert _cli(tmp_path, "export", str(tmp_path / "out" / name)) == 0
+        assert (tmp_path / "out" / name).stat().st_size > 0
+    before = (tmp_path / "workspace.json").read_bytes()
+    assert _cli(tmp_path, "export", str(tmp_path / "workspace.json")) == 2
+    assert _cli(tmp_path, "export", str(tmp_path / "c.exe")) == 2
+    capsys.readouterr()
+    assert (tmp_path / "workspace.json").read_bytes() == before
+
+
+# -- backup / restore -------------------------------------------------------
+
+
+def test_backup_round_trip_restores_drafts_schedules_and_briefs(tmp_path):
+    from plumbstudio.backup import export_workspace_backup, restore_workspace_backup
+    from plumbstudio.brief_store import find_saved_brief
+
+    src = tmp_path / "src" / ".plumbstudio"
+    args = ["--workspace", str(src / "workspace.json")]
+    assert cli_main([*args, "generate", _brief_file(tmp_path), "--channels", "Email", "Social"]) == 0
+    queue = EditorialQueue(str(src / "workspace.json"))
+    draft_id = next(iter(queue.drafts))
+    assert cli_main([*args, "approve", draft_id, "--reviewer", "lead"]) == 0
+    assert cli_main([*args, "schedule", draft_id, "--at", "2026-12-01T10:00:00Z"]) == 0
+    export_workspace_backup(src, tmp_path / "b.zip")
+
+    dst = tmp_path / "dst" / ".plumbstudio"
+    restore_workspace_backup(tmp_path / "b.zip", dst)
+    restored = EditorialQueue(str(dst / "workspace.json"))
+    assert restored.get_draft(draft_id).status == "scheduled"
+    assert len(restored.drafts) == 2
+    assert len(LocalSchedulingAdapter(str(dst / "schedules.json")).list_schedules()) == 1
+    brief = find_saved_brief(dst / "workspace.json", restored.get_draft(draft_id).brief_id)
+    assert brief is not None and brief.product == BRIEF["product"]
+
+
+def test_restore_of_a_corrupted_or_hostile_archive_changes_nothing(tmp_path):
+    import zipfile
+
+    from plumbstudio.backup import export_workspace_backup, restore_workspace_backup
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "workspace.json").write_text('{"drafts": {}}', encoding="utf-8")
+    export_workspace_backup(ws, tmp_path / "good.zip")
+    (ws / "workspace.json").write_text('{"drafts": {}, "mine": 1}', encoding="utf-8")
+    current = (ws / "workspace.json").read_bytes()
+
+    truncated = tmp_path / "truncated.zip"
+    truncated.write_bytes((tmp_path / "good.zip").read_bytes()[:60])
+    garbage = tmp_path / "garbage.zip"
+    garbage.write_bytes(b"this is not a zip file")
+    slip = tmp_path / "slip.zip"
+    with zipfile.ZipFile(slip, "w") as zf:
+        zf.writestr("workspace.json", '{"drafts": {}}')
+        zf.writestr("../../escaped.txt", "x")
+        zf.writestr("manifest.json", json.dumps({"format_version": 1, "files": {}}))
+    sneaky = tmp_path / "sneaky.zip"  # manifest names a file outside the allowlist
+    with zipfile.ZipFile(sneaky, "w") as zf:
+        zf.writestr("sub/evil.json", "{}")
+        zf.writestr("manifest.json", json.dumps({"format_version": 1, "files": {"sub/evil.json": "0" * 64}}))
+
+    for archive in (truncated, garbage, slip, sneaky):
+        with pytest.raises(ValueError):
+            restore_workspace_backup(archive, ws)
+        assert (ws / "workspace.json").read_bytes() == current
+    assert not (tmp_path / "escaped.txt").exists() and not (tmp_path.parent / "escaped.txt").exists()
+    assert sorted(p.name for p in ws.iterdir()) == ["workspace.json"]
