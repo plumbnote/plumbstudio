@@ -427,3 +427,61 @@ def test_bulk_approve_skips_drafts_with_failed_checks(window):
     assert window.draft_view.bulk_skipped_failed == 1
     assert window.queue.get_draft(bad.draft_id).status == "awaiting_review"
     assert window.queue.get_draft(good.draft_id).status == "approved"
+
+
+def test_investor_journey_through_the_real_widgets(window, tmp_path):
+    """Brief -> generate -> revise -> compare -> approve -> schedule -> export, by clicking."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    brief, drafts, schedule = window.brief_view, window.draft_view, window.schedule_view
+    brief.product_input.setText("Field Notes Kit")
+    brief.audience_input.setText("Field teams")
+    brief.benefit_input.setText("Capture site observations in one pocket notebook.")
+    brief.cta_input.setText("Preview the field guide.")
+    brief.product_facts_input.setPlainText("Weather-resistant cover\nHolds 48 grid pages")
+    for channel in DEFAULT_CHANNELS:
+        brief._channel_checks[channel].setChecked(True)
+    assert not brief.ai_toggle.isChecked()  # offline by default
+    brief.generate_btn.click()
+    assert window.stack.currentWidget() is drafts
+    assert {d.channel for d in window.queue.list_drafts()} == set(DEFAULT_CHANNELS)
+
+    social = next(d for d in window.queue.list_drafts() if d.channel == "Social")
+    drafts.select_draft(social.draft_id)
+    drafts.author_input.setText("Ada")
+    drafts.body_input.setPlainText("Field teams: now 3x faster. Discover Field Notes Kit. Preview the field guide.")
+    drafts.save_revision_btn.click()
+    shown = [drafts.compliance_list.item(i).text() for i in range(drafts.compliance_list.count())]
+    assert shown[0].startswith("FAIL · unsupported claims") and "3x" in shown[0]
+    drafts.approve_btn.click()  # failed check -> asks; the fixture answers No
+    assert window.queue.get_draft(social.draft_id).status == "awaiting_review"
+    assert window.asked[-1][0] == "Failed checks"
+
+    drafts.body_input.setPlainText("Field teams: Capture site observations. Discover Field Notes Kit. Preview the field guide.")
+    drafts.save_revision_btn.click()
+    drafts.revision_list.setCurrentRow(2)
+    assert "+Field teams: Capture site observations." in drafts.current_diff_text()
+    drafts.approve_btn.click()
+    approved = window.queue.get_draft(social.draft_id)
+    assert approved.status == "approved" and approved.approved_by == "Ada" and approved.approved_revision == 3
+
+    window.nav_list.setCurrentRow(2)
+    assert schedule.schedule_btn.isEnabled()
+    schedule.schedule_btn.click()
+    assert window.queue.get_draft(social.draft_id).status == "scheduled"
+    assert schedule.table.rowCount() == 1 and schedule.table.item(0, 4).text() == "Scheduled"
+
+    schedule.export_ics(tmp_path / "plan.ics")
+    schedule.export_csv(tmp_path / "plan.csv")
+    window.export_campaign_markdown_to(tmp_path / "campaign.md")
+    window.export_campaign_html_to(tmp_path / "campaign.html")
+    window.backup_workspace_to(tmp_path / "backup.zip")
+    assert "BEGIN:VEVENT" in (tmp_path / "plan.ics").read_text(encoding="utf-8")
+    assert "Approved:** v3 by `Ada`" in (tmp_path / "campaign.md").read_text(encoding="utf-8")
+
+    drafts.select_draft(social.draft_id)
+    drafts.body_input.setPlainText("scribble")  # unsaved edit; restore must ask before discarding
+    window.answers["question"] = QMessageBox.Discard
+    assert window.restore_workspace_from(tmp_path / "backup.zip")
+    assert window.queue.get_draft(social.draft_id).status == "scheduled"
+    QApplication.processEvents()
