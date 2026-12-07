@@ -1,0 +1,17 @@
+{
+  "product": "Field Notes Kit",
+  "benefit": "Capture site observations in one pocket notebook.",
+  "cta": "Preview the field guide.",
+  "audience": "Field teams",
+  "product_facts": [
+    "Weather-resistant cover and grid pages",
+    "Fits standard utility pockets"
+  ],
+  "audience_notes": "Technicians and engineers who visit several job sites a day.",
+  "brand": {
+    "voice": "Practical and direct",
+    "editorial_guidelines": "Lead with the concrete workflow benefit.",
+    "banned_terms": ["guaranteed", "revolutionary"],
+    "channel_max_lengths": {"Email": 2000, "Social": 280, "LinkedIn": 1200, "Blog": 4000}
+  }
+}

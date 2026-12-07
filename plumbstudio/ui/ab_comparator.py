@@ -55,6 +55,7 @@ class ABVariantComparatorWidget(QWidget):
         self.winner_label.setAccessibleName("A/B variant comparison winner")
 
         self.compare_btn = QPushButton("Compare && Score")
+        self.compare_btn.setProperty("secondary", True)
         self.compare_btn.setObjectName("abCompareBtn")
         self.promote_winner_btn = QPushButton("Promote Winner to Editor")
         self.promote_winner_btn.setObjectName("abPromoteWinnerBtn")

@@ -1,10 +1,10 @@
 #!/bin/sh
 # One-line installer for PlumbStudio on macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbstudio/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | sh
 #
 # Uninstall:
-#   curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbstudio/main/install.sh | sh -s -- --uninstall
+#   curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | sh -s -- --uninstall
 #
 # What it does: downloads the PlumbStudio wheel from GitHub Releases, checks its
 # SHA-256 against the release's SHA256SUMS.txt, installs it with the Qt 6 GUI
@@ -21,7 +21,7 @@
 
 set -eu
 
-REPO="stepan4002/plumbstudio"
+REPO="plumbnote/plumbstudio"
 VERSION="${PLUMBSTUDIO_VERSION:-1.1.0}"
 VERSION="${VERSION#v}"
 TAG="v${VERSION}"
