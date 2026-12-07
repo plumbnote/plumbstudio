@@ -84,7 +84,7 @@ class CampaignScorecardWidget(QFrame):
         self.progress_bar.setValue(sc.readiness_score)
         self.metrics_label.setText(
             f"{sc.total_drafts} drafts · {sc.approved_count} approved · "
-            f"{sc.scheduled_count} scheduled · {sc.delivered_count} delivered · "
+            f"{sc.scheduled_count} scheduled · {sc.delivered_count} marked posted · "
             f"Checks: {sc.passing_checks}/{sc.total_checks} ({sc.compliance_pct:.0f}%)"
         )
         badges = [

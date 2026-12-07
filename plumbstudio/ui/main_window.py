@@ -50,7 +50,7 @@ from plumbstudio.ui.theme import apply_theme, status_pill_colors
 NAV_PAGES = (
     ("Brief & Brand", "brief"),
     ("Drafts & Review", "drafts"),
-    ("Schedule & Delivery", "schedule"),
+    ("Schedule", "schedule"),
     ("Settings", "settings"),
 )
 
@@ -129,7 +129,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self.nav_list.setObjectName("navList")
         self.nav_list.setAccessibleName("Primary navigation")
         self.nav_list.setAccessibleDescription(
-            "Switch between Brief & Brand, Drafts & Review, Schedule & Delivery, and Settings."
+            "Switch between Brief & Brand, Drafts & Review, Schedule, and Settings."
         )
         self.nav_list.setIconSize(QSize(20, 20))
         for label, _icon in NAV_PAGES:
@@ -188,11 +188,11 @@ class PlumbStudioMainWindow(QMainWindow):
 
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.brief_view.drafts_generated.connect(self._on_drafts_generated)
-        self.brief_view.sample_workspace_requested.connect(self.load_sample_workspace)
+        self.brief_view.sample_workspace_requested.connect(self._load_sample_interactive)
         self.schedule_view.status_message.connect(self._show_message)
         self.draft_view.draft_updated.connect(self._on_draft_updated)
         self.draft_view.load_sample_requested.connect(
-            lambda: self.load_sample_workspace()
+            lambda: self._load_sample_interactive()
         )
         self.draft_view.go_to_brief_requested.connect(
             lambda: self.nav_list.setCurrentRow(0)
@@ -215,7 +215,7 @@ class PlumbStudioMainWindow(QMainWindow):
         for text, shortcut, slot in (
             ("New workspace…", QKeySequence.New, self._new_workspace),
             ("Open workspace…", QKeySequence.Open, self._pick_workspace),
-            ("Load sample workspace", QKeySequence("Ctrl+Shift+S"), self.load_sample_workspace),
+            ("Load sample workspace", QKeySequence("Ctrl+Shift+S"), self._load_sample_interactive),
             ("Reload from disk", QKeySequence(Qt.Key_F5), self._reload_workspace),
             ("Export campaign as Markdown…", QKeySequence("Ctrl+Shift+M"), self._export_campaign_markdown_dialog),
             ("Export campaign as HTML…", QKeySequence("Ctrl+Shift+H"), self._export_campaign_html_dialog),
@@ -396,8 +396,8 @@ class PlumbStudioMainWindow(QMainWindow):
             ),
             PaletteCommand(
                 "nav.schedule",
-                "Go to Schedule & Delivery",
-                "Schedule approved drafts and run due deliveries",
+                "Go to Schedule",
+                "Schedule approved drafts, mark them posted and export the calendar",
                 lambda: self.nav_list.setCurrentRow(2),
                 "Ctrl+3",
             ),
@@ -438,8 +438,8 @@ class PlumbStudioMainWindow(QMainWindow):
             PaletteCommand(
                 "workspace.sample",
                 "Load Sample Workspace",
-                "Seed starter brief, channel drafts, approval, and sample schedule",
-                self.load_sample_workspace,
+                "Add a sample brief, drafts, one approval and one schedule (marked as sample data)",
+                self._load_sample_interactive,
                 "Ctrl+Shift+S",
             ),
             PaletteCommand(
@@ -496,6 +496,22 @@ class PlumbStudioMainWindow(QMainWindow):
             return True
         return False
 
+    def _load_sample_interactive(self, template_id: str = "field-notes-demo") -> int:
+        """Menu/button entry point: never mix sample data into real work unasked."""
+        if self._queue.list_drafts():
+            answer = QMessageBox.question(
+                self,
+                "Add sample data?",
+                "This workspace already has drafts. Loading the sample adds 3 sample drafts, "
+                "one sample approval and one sample schedule to it.\n\n"
+                "Use File > New workspace to explore the sample separately.\n\nAdd them here?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return 0
+        return self.load_sample_workspace(template_id)
+
     def load_sample_workspace(self, template_id: str = "field-notes-demo") -> int:
         """Populate the active workspace with starter brief, drafts, approval, and schedule."""
         brief, draft_count, sched_count = populate_sample_workspace(
@@ -513,7 +529,8 @@ class PlumbStudioMainWindow(QMainWindow):
         self.schedule_view.refresh()
         self.nav_list.setCurrentRow(1)
         self._show_message(
-            f"Loaded sample workspace ({draft_count} drafts, {sched_count} schedule)."
+            f"Loaded sample data: {draft_count} drafts, {sched_count} schedule. "
+            "The approval is marked 'Sample data', not a real sign-off."
         )
         return draft_count
 
@@ -694,7 +711,7 @@ class PlumbStudioMainWindow(QMainWindow):
         delivered = len(self._scheduler.list_schedules(status="delivered"))
         self.status_label.setText(
             f"Workspace: {self._workspace_path.name} · "
-            f"{drafts} drafts · {scheduled} scheduled · {delivered} delivered"
+            f"{drafts} drafts · {scheduled} scheduled · {delivered} marked posted"
         )
         self.status_label.setToolTip(str(self._workspace_path.resolve()))
         self.status_label.setStyleSheet(

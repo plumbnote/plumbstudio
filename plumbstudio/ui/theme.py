@@ -152,18 +152,18 @@ QPushButton:hover {
 QPushButton:focus {
     border: 1px solid $text;
 }
-QPushButton#secondaryButton {
+QPushButton#secondaryButton, QPushButton[secondary="true"] {
     background-color: $base;
     border: 1px solid $border;
     color: $text;
 }
-QPushButton#secondaryButton:hover {
+QPushButton#secondaryButton:hover, QPushButton[secondary="true"]:hover {
     background-color: $hover;
 }
-QPushButton#secondaryButton:focus {
+QPushButton#secondaryButton:focus, QPushButton[secondary="true"]:focus {
     border: 1px solid $accent;
 }
-QPushButton:disabled, QPushButton#secondaryButton:disabled {
+QPushButton:disabled, QPushButton#secondaryButton:disabled, QPushButton[secondary="true"]:disabled {
     background-color: $header_bg;
     border: 1px solid $border;
     color: $disabled;
@@ -205,14 +205,14 @@ QStatusBar {
     background-color: $chrome;
     border-top: 1px solid $chrome_border;
 }
-QCheckBox::indicator {
+QCheckBox::indicator, QListWidget::indicator {
     width: 16px;
     height: 16px;
     border-radius: 4px;
     border: 1px solid $muted;
     background: $base;
 }
-QCheckBox::indicator:checked {
+QCheckBox::indicator:checked, QListWidget::indicator:checked {
     background: $accent;
     border-color: $accent;
 }

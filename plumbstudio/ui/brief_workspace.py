@@ -6,6 +6,7 @@ import json
 import threading
 from pathlib import Path
 from typing import Dict, List, Optional
+from urllib.parse import urlsplit
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QUndoStack
@@ -65,6 +66,7 @@ class BriefWorkspaceWidget(QWidget):
         self._channel_checks: Dict[str, QCheckBox] = {}
         self._max_length_spins: Dict[str, QSpinBox] = {}
         self._job: Optional[dict] = None
+        self._ai_consent: set = set()  # providers the user agreed to send briefs to, this session
         self.last_notice = ""
 
         self.product_input = QLineEdit()
@@ -133,7 +135,7 @@ class BriefWorkspaceWidget(QWidget):
         channel_group = QGroupBox("Channels")
         channel_group.setLayout(channel_row)
 
-        self.ai_toggle = QCheckBox("Use AI generation")
+        self.ai_toggle = QCheckBox("Use AI generation (sends the brief to the provider)")
         self.ai_toggle.setObjectName("briefAiToggle")
         self.ai_toggle.setAccessibleName("Use AI-assisted draft generation")
         self.provider_combo = QComboBox()
@@ -151,7 +153,7 @@ class BriefWorkspaceWidget(QWidget):
         ai_row.addWidget(self.provider_combo)
         ai_row.addWidget(self.refresh_providers_btn)
         ai_row.addStretch()
-        ai_group = QGroupBox("Generation (PlumbCenter providers)")
+        ai_group = QGroupBox("Generation")
         ai_layout = QVBoxLayout(ai_group)
         ai_layout.addLayout(ai_row)
         ai_layout.addWidget(self.provider_hint)
@@ -191,9 +193,11 @@ class BriefWorkspaceWidget(QWidget):
             self.starter_combo.addItem(tpl["title"], tpl["id"])
         self.load_template_btn = QPushButton("Load Template")
         self.load_template_btn.setObjectName("briefLoadTemplateBtn")
+        self.load_template_btn.setProperty("secondary", True)
         self.load_template_btn.setAccessibleName("Load selected starter template")
         self.load_sample_btn = QPushButton("Load Sample Workspace")
         self.load_sample_btn.setObjectName("briefLoadSampleBtn")
+        self.load_sample_btn.setProperty("secondary", True)
         self.load_sample_btn.setAccessibleName("Populate workspace with sample drafts")
         self.load_template_btn.clicked.connect(
             lambda _checked=False: self.apply_starter_template()
@@ -216,6 +220,7 @@ class BriefWorkspaceWidget(QWidget):
         self.preset_combo.setAccessibleName("Brand voice and channel presets")
         self.apply_preset_btn = QPushButton("Apply Preset")
         self.apply_preset_btn.setObjectName("briefApplyPresetBtn")
+        self.apply_preset_btn.setProperty("secondary", True)
         self.save_preset_btn = QPushButton("Save Preset")
         self.save_preset_btn.setObjectName("secondaryButton")
         self.import_presets_btn = QPushButton("Import Presets…")
@@ -245,9 +250,11 @@ class BriefWorkspaceWidget(QWidget):
         content_layout = QVBoxLayout(content)
         content_layout.addWidget(starter_group)
         content_layout.addWidget(preset_group)
-        content_layout.addWidget(channel_group)
+        generate_row = QHBoxLayout()
+        generate_row.addWidget(channel_group, 1)
+        generate_row.addWidget(ai_group, 2)
         content_layout.addLayout(columns)
-        content_layout.addWidget(ai_group)
+        content_layout.addLayout(generate_row)
         content_layout.addStretch()
 
         scroll = QScrollArea()
@@ -371,11 +378,14 @@ class BriefWorkspaceWidget(QWidget):
         configured = self.provider_combo.currentData() is not None
         self.provider_combo.setEnabled(enabled and configured)
         if not enabled:
-            text = "Drafts are generated from local templates."
+            text = (
+                "Offline: drafts are built from your brief by the built-in templates. "
+                "Nothing leaves this computer."
+            )
         elif configured:
             text = (
-                "The brief is sent to the selected provider. If a request fails, "
-                "that channel uses the local template."
+                "You will be asked before the brief is sent to the selected provider. "
+                "If a request fails, that channel uses the local template."
             )
         else:
             text = (
@@ -549,6 +559,8 @@ class BriefWorkspaceWidget(QWidget):
             job["drafts"] = generate_drafts(brief, channels=channels)
             self._finish(job)
             return
+        if not self._confirm_ai_send(provider):
+            return
 
         # Provider calls can take many seconds per channel: keep the UI live.
         providers_path = self._providers_path
@@ -571,6 +583,31 @@ class BriefWorkspaceWidget(QWidget):
         self.generate_btn.setText("Generating…")
         job["thread"].start()
         self._poll.start()
+
+    def _confirm_ai_send(self, provider_id: str) -> bool:
+        """Ask once per provider and session before any brief text leaves the machine."""
+        if provider_id in self._ai_consent:
+            return True
+        try:
+            config = providers.get_provider(provider_id, self._providers_path)
+        except Exception:
+            config = None
+        host = urlsplit(config.base_url).hostname if config and config.base_url else None
+        answer = QMessageBox.question(
+            self,
+            "Send brief to AI provider?",
+            f"Generate with {provider_id}?\n\n"
+            f"The product brief, product facts, audience notes, brand voice, editorial "
+            f"guidelines and banned terms will be sent to {host or 'the provider'}.\n"
+            "Nothing else is sent, and the API key is never stored by PlumbStudio.\n\n"
+            "Choose No to stay offline (untick 'Use AI generation' to use the built-in templates).",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return False
+        self._ai_consent.add(provider_id)
+        return True
 
     def _poll_job(self) -> None:
         job = self._job

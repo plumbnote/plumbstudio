@@ -332,3 +332,98 @@ def test_restore_of_a_corrupted_or_hostile_archive_changes_nothing(tmp_path):
         assert (ws / "workspace.json").read_bytes() == current
     assert not (tmp_path / "escaped.txt").exists() and not (tmp_path.parent / "escaped.txt").exists()
     assert sorted(p.name for p in ws.iterdir()) == ["workspace.json"]
+
+
+# -- desktop app ------------------------------------------------------------
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from plumbstudio.ui.main_window import PlumbStudioMainWindow
+
+    QApplication.instance() or QApplication([])
+    asked = []
+    answers = {"question": QMessageBox.No}
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda _p, title, text, *a, **k: asked.append((title, text)) or answers["question"]
+    )
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, title, text, *a, **k: asked.append((title, text)))
+    monkeypatch.setattr(QMessageBox, "warning", lambda _p, title, text, *a, **k: asked.append((title, text)))
+    win = PlumbStudioMainWindow(
+        workspace_path=str(tmp_path / "workspace.json"),
+        providers_path=tmp_path / "providers.json",
+        settings_path=tmp_path / "settings.json",
+        ui_state_path=tmp_path / "ui_state.ini",
+    )
+    win.asked, win.answers = asked, answers
+    yield win
+    win.draft_view._loaded = win.draft_view._editor_text()  # no "unsaved changes" prompt on close
+    win.close()
+
+
+def _visible_texts(widget):
+    from PySide6.QtWidgets import QAbstractButton, QGroupBox, QLabel
+
+    texts = [w.text() for w in widget.findChildren(QAbstractButton)]
+    texts += [w.text() for w in widget.findChildren(QLabel)]
+    texts += [w.title() for w in widget.findChildren(QGroupBox)]
+    return [t for t in texts if t]
+
+
+def test_nothing_in_the_app_claims_to_deliver_or_publish(window):
+    window.load_sample_workspace()
+    record = window.scheduler.list_schedules()[0]
+    window.schedule_view.table.selectRow(0)
+    window.schedule_view._mark_delivered()
+    texts = _visible_texts(window) + [window.nav_list.item(i).text() for i in range(window.nav_list.count())]
+    texts += [window.schedule_view.table.item(0, c).text() for c in range(window.schedule_view.table.columnCount())]
+    texts += [c.title + " " + c.subtitle for c in window.build_palette_commands()]
+    texts.append(window.status_label.text())
+    offenders = [t for t in texts if "deliver" in t.lower()]
+    assert offenders == []
+    assert "does not publish" in window.schedule_view.publish_note.text()
+    assert window.schedule_view.table.item(0, 4).text() == "Marked posted"
+    assert window.scheduler.schedules[record.schedule_id].receipt == MANUAL_RECEIPT
+
+
+def test_buttons_that_need_a_draft_or_a_selection_are_disabled_without_one(window):
+    drafts, schedule = window.draft_view, window.schedule_view
+    for button in (drafts.bulk_approve_btn, drafts.bulk_reschedule_btn, drafts.bulk_export_btn,
+                   drafts.hygiene_fix_btn, drafts.approve_btn, drafts.request_changes_btn,
+                   drafts.save_revision_btn, schedule.schedule_btn, schedule.mark_delivered_btn,
+                   schedule.reschedule_btn):
+        assert not button.isEnabled(), button.text()
+    window.load_sample_workspace()
+    drafts.select_draft(window.queue.list_drafts()[1].draft_id)
+    assert drafts.bulk_approve_btn.isEnabled() and drafts.hygiene_fix_btn.isEnabled()
+    schedule.table.selectRow(0)
+    assert schedule.reschedule_btn.isEnabled() and schedule.mark_delivered_btn.isEnabled()
+
+
+def test_sample_data_is_labelled_and_never_merged_into_real_work_unasked(window):
+    from plumbstudio.templates import SAMPLE_REVIEWER
+
+    assert window._load_sample_interactive() == 3  # empty workspace: no prompt needed
+    assert window.asked == []
+    approved = [d for d in window.queue.list_drafts() if d.approved_by]
+    assert approved and all(d.approved_by == SAMPLE_REVIEWER for d in approved)
+    assert window._load_sample_interactive() == 0  # has drafts now: asked, answered No
+    assert window.asked and "sample" in window.asked[-1][1].lower()
+    assert len(window.queue.list_drafts()) == 3
+
+
+def test_bulk_approve_skips_drafts_with_failed_checks(window):
+    window.load_sample_workspace()
+    pending = [d for d in window.queue.list_drafts() if d.status == "awaiting_review"]
+    bad, good = pending[0], pending[1]
+    window.queue.revise(bad.draft_id, "Award-winning and 99% better.", "me")
+    assert window.draft_view.bulk_approve([bad.draft_id, good.draft_id], reviewer="lead") == 1
+    assert window.draft_view.bulk_skipped_failed == 1
+    assert window.queue.get_draft(bad.draft_id).status == "awaiting_review"
+    assert window.queue.get_draft(good.draft_id).status == "approved"
