@@ -245,3 +245,125 @@ def test_pst36_spelled_out_figures_need_the_brief():
     assert find_unsupported_claims(brief, "Beats rivals by fifty percent") == ["fifty percent"]
     assert find_unsupported_claims(brief, "It cuts costs in half") == ["in half"]
     assert find_unsupported_claims(brief, "Double-check the order") == []
+
+
+# -- PST-16 / PST-19 / PST-20 / SU-12: AI provider boundary (mocked, never a real call) --
+
+
+def _provider_config(tmp_path, secret="keyring", provider_id="groq"):
+    path = tmp_path / "providers.json"
+    path.write_text(json.dumps({
+        "version": 1,
+        "providers": {provider_id: {"enabled": True, "type": "groq", "secret": secret}},
+        "defaults": {"plumbstudio": provider_id},
+    }), encoding="utf-8")
+    return path
+
+
+class _Reply:
+    def __init__(self, raw: bytes):
+        self.raw = raw
+
+    def read(self, _limit=-1):
+        return self.raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+def _generate_with(monkeypatch, tmp_path, urlopen, key="sk-secret-sentinel"):
+    import sys
+
+    from plumbstudio import providers
+    from plumbstudio.generator import _generate_channel_copy
+
+    class Keyring:
+        @staticmethod
+        def get_password(_service, _name):
+            return key
+
+    monkeypatch.setitem(sys.modules, "keyring", Keyring)
+    monkeypatch.setattr(providers, "_urlopen", urlopen)
+    failures = {}
+    brief = Brief.from_dict({**BRIEF})
+    copy = providers.generate_channel_copy_ai(brief, "Email", path=str(_provider_config(tmp_path)), failures=failures)
+    return copy, failures, _generate_channel_copy(brief, "Email")
+
+
+def test_pst16_http_failure_reason_is_reported_without_the_key(tmp_path, monkeypatch):
+    import io
+    import urllib.error
+
+    def refuse(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 401, "unauthorized", None, io.BytesIO(b"sk-secret-sentinel"))
+
+    copy, failures, template = _generate_with(monkeypatch, tmp_path, refuse)
+    assert copy == template
+    assert failures == {"Email": "groq answered HTTP 401"}
+
+
+def test_pst16_a_non_json_page_is_never_used_as_copy(tmp_path, monkeypatch):
+    portal = b"<html><body>Please sign in to the hotel wifi</body></html>"
+    copy, failures, template = _generate_with(monkeypatch, tmp_path, lambda request, timeout: _Reply(portal))
+    assert copy == template and "no usable reply" in failures["Email"]
+
+
+def test_pst16_plain_text_model_reply_is_refused(tmp_path, monkeypatch):
+    reply = json.dumps({"choices": [{"message": {"content": "Just some prose, not JSON"}}]}).encode()
+    copy, failures, template = _generate_with(monkeypatch, tmp_path, lambda request, timeout: _Reply(reply))
+    assert copy == template and "no JSON object with a body" in failures["Email"]
+
+
+def test_pst16_missing_key_is_named(tmp_path, monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    _copy, failures, _template = _generate_with(monkeypatch, tmp_path, None, key=None)
+    assert "no API key found for groq" in failures["Email"]
+
+
+@pytest.mark.parametrize(
+    "new_url",
+    ["http://api.example.com/v1/x", "https://api.example.com:8443/v1/x", "https://evil.example.net/v1/x"],
+)
+def test_pst19_redirects_must_keep_scheme_host_and_port(new_url):
+    import urllib.error
+    import urllib.request
+
+    from plumbstudio.providers import _SameHostRedirectHandler
+
+    request = urllib.request.Request("https://api.example.com/v1/chat", data=b"{}", headers={"Authorization": "Bearer k"})
+    with pytest.raises(urllib.error.URLError, match="another origin"):
+        _SameHostRedirectHandler().redirect_request(request, None, 302, "Found", {}, new_url)
+    same = _SameHostRedirectHandler().redirect_request(request, None, 302, "Found", {}, "https://api.example.com/v2/chat")
+    assert same.full_url == "https://api.example.com/v2/chat"
+
+
+def test_pst20_dpapi_ids_use_plumbcenter_file_names_and_cannot_traverse(tmp_path, monkeypatch):
+    from plumbstudio.providers import _read_dpapi_file
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(home))
+    config = home / "providers.json"
+    (home / "secrets").mkdir(parents=True)
+    (home / "secrets" / "my_llm.dpapi").write_bytes(b"blob")
+    (tmp_path / "outside.dpapi").write_bytes(b"secret elsewhere")
+    assert _read_dpapi_file("my llm", config) == b"blob"
+    assert _read_dpapi_file("../outside", config) is None
+    assert _read_dpapi_file("openai", config) is None
+
+
+def test_su12_a_dpapi_file_is_found_even_when_providers_json_says_keyring(tmp_path, monkeypatch):
+    import sys
+
+    from plumbstudio import providers
+
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "keyring", None)  # no keyring available
+    (tmp_path / "secrets").mkdir()
+    (tmp_path / "secrets" / "groq.dpapi").write_bytes(b"blob")
+    monkeypatch.setattr(providers, "_unprotect_dpapi", lambda blob: "dpapi-key" if blob == b"blob" else None)
+    config = _provider_config(tmp_path, secret="keyring")
+    provider = providers.get_provider("groq", str(config))
+    assert providers._resolve_api_key(provider, config) == "dpapi-key"

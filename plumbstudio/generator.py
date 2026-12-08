@@ -15,17 +15,21 @@ def generate_drafts(
     use_ai: bool = False,
     provider_name: Optional[str] = None,
     providers_path: Optional[Union[str, Path]] = None,
+    ai_failures: Optional[dict] = None,
 ) -> List[DraftItem]:
     """
     Generate channel-specific drafts from a brief.
 
     Args:
         brief: The product brief containing product, benefit, cta, audience, etc.
-        channels: Optional list of channels to generate. Defaults to Email and Social.
+        channels: Optional list of channels to generate. Defaults to Email and Social
+            (DEFAULT_CHANNELS lists all four).
         use_ai: When True, attempt AI generation via ~/.plumbnote/providers.json
             with automatic fallback to local templates.
         provider_name: Optional PlumbCenter provider name override.
         providers_path: Optional custom providers.json path.
+        ai_failures: Optional dict that receives ``{channel: reason}`` for every
+            channel where AI copy was unavailable and the template was used.
 
     Returns:
         List of DraftItem objects, each with an initial revision and guideline checks.
@@ -43,6 +47,7 @@ def generate_drafts(
                 channel,
                 provider=provider_name,
                 path=providers_path,
+                failures=ai_failures,
             )
         else:
             body, subject = _generate_channel_copy(brief, channel)
