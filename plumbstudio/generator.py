@@ -157,7 +157,9 @@ _CLAIM_RE = re.compile(
     r"trusted by|loved by|used by|recommended by|endorsed by|featured (?:in|on|by)|as seen (?:in|on)|"
     r"gartner|forrester|forbes|"
     r"customers (?:say|love)|testimonials?|(?:five|5)[\s-]?stars?|rated|"
-    r"twice as|(?:two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million)[\s-]?(?:times|fold|percent)|"
+    r"twice as|(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|"
+    r"sixty|seventy|eighty|ninety|hundred|thousand|million)[\s-]?(?:times|fold|percent)|"
+    r"in half|half the|(?:double|triple|quadruple)s?[\s-]+(?:your|the|its|their|our|in)|"
     r"(?:hundreds|thousands|millions|billions) of)\b"
     r"|#[\s-]?1\b",
     re.IGNORECASE,
@@ -253,6 +255,14 @@ def find_unsupported_claims(brief: Brief, text: str) -> List[str]:
     return found
 
 
+def find_banned_terms(terms: List[str], text: str) -> List[str]:
+    """Banned terms used in ``text`` as whole words or phrases, ignoring case ("ass" is not in "class")."""
+    return [
+        term for term in terms
+        if term.strip() and re.search(rf"(?<!\w){re.escape(term.strip())}(?!\w)", text, re.IGNORECASE)
+    ]
+
+
 def run_guideline_checks(
     brief: Brief,
     channel: str,
@@ -264,7 +274,7 @@ def run_guideline_checks(
 
     # Check 1: Banned terms
     banned_terms = brief.brand.banned_terms if brief.brand else []
-    found_banned = [term for term in banned_terms if term.lower() in body.lower()]
+    found_banned = find_banned_terms(banned_terms, f"{subject or ''}\n{body}")
     if found_banned:
         checks.append(GuidelineCheck(
             rule="banned_terms",
@@ -327,7 +337,7 @@ def run_guideline_checks(
         passed=not unsupported,
         detail=(
             "Not in the brief: " + ", ".join(unsupported[:8])
-            + ". Add the fact to the brief or remove it from the copy"
+            + ". Remove it from the copy, or add the fact to the brief and generate new drafts"
             if unsupported
             else "No figures or claims beyond the brief"
         ),

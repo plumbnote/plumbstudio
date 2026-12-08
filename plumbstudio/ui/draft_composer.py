@@ -891,15 +891,9 @@ class DraftComposerWidget(QWidget):
         self.compliance_list.clear()
         # Failures first: the panel is short and a failed check must not need scrolling.
         for check in sorted(checks, key=lambda c: c.passed):
+            # Status comes from the check, never from its detail text (which quotes user copy).
             detail = check.detail
-            if "skipped" in detail:
-                status, key = "NOT CHECKED", "neutral"
-            elif check.passed:
-                status, key = "PASS", "pass"
-            else:
-                status, key = "FAIL", "fail"
-                # Basic core checks word a failed length check as "within limit".
-                detail = detail.replace("within limit", "exceeds limit")
+            status, key = ("PASS", "pass") if check.passed else ("FAIL", "fail")
             item = QListWidgetItem(
                 f"{status} · {check.rule.replace('_', ' ')}: {detail}"
             )
