@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -36,7 +37,7 @@ from plumbstudio.hygiene import apply_hygiene_fixes, validate_copy_hygiene
 from plumbstudio.models import DraftItem, GuidelineCheck, ScheduleRecord
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
-from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.scheduler import LocalSchedulingAdapter, normalize_utc
 from plumbstudio.ui.ab_comparator import ABVariantComparatorWidget
 from plumbstudio.models import status_label
 from plumbstudio.ui.briefs import find_brief
@@ -203,7 +204,7 @@ class DraftComposerWidget(QWidget):
         self.bulk_export_btn.setObjectName("draftBulkExportBtn")
         self.bulk_export_btn.setAccessibleName("Export selected drafts as Markdown")
         self.bulk_approve_btn.clicked.connect(lambda _c=False: self._bulk_approve_clicked())
-        self.bulk_reschedule_btn.clicked.connect(lambda _c=False: self.bulk_reschedule())
+        self.bulk_reschedule_btn.clicked.connect(lambda _c=False: self._bulk_reschedule_clicked())
         self.bulk_export_btn.clicked.connect(self._bulk_export_dialog)
         for button in (self.bulk_approve_btn, self.bulk_reschedule_btn, self.bulk_export_btn):
             button.setProperty("secondary", True)
@@ -451,6 +452,7 @@ class DraftComposerWidget(QWidget):
         scheduler: Optional[LocalSchedulingAdapter] = None,
     ) -> int:
         """Schedule approved or reschedule pending drafts for all selected IDs with Undo/Redo."""
+        self.bulk_skipped = 0
         sched = scheduler or self._scheduler
         if sched is None:
             return 0
@@ -472,18 +474,25 @@ class DraftComposerWidget(QWidget):
             draft = self._queue.get_draft(did)
             if not draft:
                 continue
+            # Only a live schedule of the approved revision moves; the core refuses stale ones.
             existing = [
                 s
-                for s in sched.list_schedules()
-                if s.draft_id == did and s.status != "delivered"
+                for s in sched.list_schedules(status="scheduled")
+                if s.draft_id == did and s.revision == draft.approved_revision
             ]
-            if existing:
-                sched.reschedule(existing[-1].schedule_id, target_when)
-                updated += 1
-            elif draft.status == "approved":
-                sched.schedule(draft, target_when)
-                self._queue.save()
-                updated += 1
+            try:
+                if existing:
+                    sched.reschedule(existing[-1].schedule_id, target_when, drafts=self._queue.drafts)
+                elif draft.status == "approved":
+                    sched.schedule(draft, target_when)
+                    self._queue.save()
+                else:
+                    self.bulk_skipped += 1
+                    continue
+            except ValueError:
+                self.bulk_skipped += 1
+                continue
+            updated += 1
 
         if updated:
             push_snapshot(
@@ -498,6 +507,34 @@ class DraftComposerWidget(QWidget):
         else:
             self._scheduler = prev_scheduler
         return updated
+
+    def _bulk_reschedule_clicked(self) -> None:
+        default = (
+            (datetime.now(timezone.utc) + timedelta(hours=2))
+            .replace(minute=0, second=0, microsecond=0)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+        when, ok = QInputDialog.getText(
+            self,
+            "Bulk schedule",
+            "Post the selected approved drafts at (UTC, ISO-8601):",
+            text=default,
+        )
+        if not ok or not when.strip():
+            return
+        try:
+            updated = self.bulk_reschedule(when=normalize_utc(when))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Bulk schedule failed", str(exc))
+            return
+        if self.bulk_skipped:
+            QMessageBox.information(
+                self,
+                "Bulk schedule",
+                f"Scheduled {updated}. Skipped {self.bulk_skipped} draft(s) that are not approved "
+                "at their current revision.",
+            )
 
     def bulk_export_markdown(
         self, path: str | Path, draft_ids: Optional[List[str]] = None

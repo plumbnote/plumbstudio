@@ -6,6 +6,7 @@ import html
 from pathlib import Path
 from typing import Iterable, List, Optional
 
+from ._io import refuse_data_file
 from .models import DraftItem, ScheduleRecord, status_label
 
 SCHEDULE_NOTE = (
@@ -23,6 +24,20 @@ def _md_inline(value: object) -> str:
 def _md_quote(body: str) -> str:
     """User copy as a blockquote, so headings or tables inside it stay inside it."""
     return "\n".join(f"> {line}".rstrip() for line in str(body).replace("<", "&lt;").splitlines())
+
+
+def _export_revision(draft: DraftItem):
+    """The revision to hand off: the approved one if any, else the latest (flagged as not approved).
+
+    Returns ``(revision, warning)``; ``warning`` is None for approved copy.
+    """
+    latest = draft.latest_revision
+    approved = next((r for r in draft.revisions if r.version == draft.approved_revision), None)
+    if approved is None:
+        return latest, "Not approved: do not post this copy."
+    if latest is not None and latest.version != approved.version:
+        return approved, f"Shows approved v{approved.version}; newer v{latest.version} is not approved."
+    return approved, None
 
 
 def export_campaign_markdown(
@@ -47,7 +62,7 @@ def export_campaign_markdown(
         lines.append("## Channel Drafts")
         lines.append("")
         for draft in draft_list:
-            rev = draft.latest_revision
+            rev, warning = _export_revision(draft)
             lines.append(
                 f"### {_md_inline(draft.channel)} (`{_md_inline(draft.draft_id)}`) — {status_label(draft.status)}"
             )
@@ -56,6 +71,8 @@ def export_campaign_markdown(
                 lines.append("_No revisions yet._")
                 lines.append("")
                 continue
+            if warning:
+                lines.append(f"- **{warning}**")
             lines.append(
                 f"- **Revision:** v{rev.version} by `{_md_inline(rev.author or 'unknown')}`"
             )
@@ -105,7 +122,7 @@ def export_campaign_html(
 
     cards: List[str] = []
     for draft in draft_list:
-        rev = draft.latest_revision
+        rev, warning = _export_revision(draft)
         status_cls = "status-" + "".join(ch for ch in draft.status if ch.isalnum() or ch == "_")
         status_text = esc(status_label(draft.status))
         body_html = "<p><em>No revisions yet.</em></p>"
@@ -118,6 +135,8 @@ def export_campaign_html(
                     f"Approved v{draft.approved_revision} by {esc(draft.approved_by or 'reviewer')}"
                 )
             meta_html = f"<div class='meta'>{' · '.join(meta_parts)}</div>"
+            if warning:
+                meta_html += f"<p class='warning'><strong>{esc(warning)}</strong></p>"
             subject_html = (
                 f"<div class='subject'><strong>Subject:</strong> {esc(rev.subject)}</div>"
                 if rev.subject
@@ -188,6 +207,7 @@ def export_campaign_html(
     .card h2 {{ margin: 0; font-size: 1.1rem; }}
     .meta {{ color: #6b7280; font-size: 0.9rem; margin: 0.4rem 0 0.75rem; }}
     .subject {{ margin-bottom: 0.5rem; }}
+    .warning {{ color: #991b1b; margin: 0 0 0.5rem; }}
     .copy {{ background: #f3f4f6; padding: 0.75rem; border-radius: 6px; white-space: pre-wrap; font-family: inherit; }}
     .pill {{ padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #e5e7eb; }}
     .status-approved, .status-delivered {{ background: #dcfce7; color: #166534; }}
@@ -217,7 +237,7 @@ def write_campaign_markdown(
     schedules: Optional[Iterable[ScheduleRecord]] = None,
     title: str = "PlumbStudio Campaign Export",
 ) -> Path:
-    target = Path(path)
+    target = refuse_data_file(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
         export_campaign_markdown(drafts, schedules=schedules, title=title),
@@ -232,7 +252,7 @@ def write_campaign_html(
     schedules: Optional[Iterable[ScheduleRecord]] = None,
     title: str = "PlumbStudio Campaign Export",
 ) -> Path:
-    target = Path(path)
+    target = refuse_data_file(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
         export_campaign_html(drafts, schedules=schedules, title=title),

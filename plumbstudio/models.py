@@ -1,7 +1,7 @@
 """Data models for PlumbStudio."""
 
 from dataclasses import dataclass, field, asdict
-from datetime import datetime
+from ._io import utc_now_iso
 from typing import Optional, List, Dict, Any
 import uuid
 
@@ -85,7 +85,7 @@ class Revision:
     subject: Optional[str] = None
     author: str = ""
     note: str = ""
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")
+    created_at: str = field(default_factory=utc_now_iso)
     checks: List[GuidelineCheck] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -108,7 +108,7 @@ class ReviewNote:
     action: str
     note: str
     revision: int
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")
+    created_at: str = field(default_factory=utc_now_iso)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

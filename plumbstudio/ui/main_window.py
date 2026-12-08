@@ -34,8 +34,8 @@ from plumbstudio.backup import (
     snapshot_workspace_files,
 )
 from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
-from plumbstudio.queue import EditorialQueue, DEFAULT_WORKSPACE
-from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.queue import DEFAULT_WORKSPACE, EditorialQueue, open_workspace
+from plumbstudio.scheduler import LocalSchedulingAdapter, schedules_path_for
 from plumbstudio.settings_sync import default_settings_path, load_shared_theme, save_shared_theme
 from plumbstudio.templates import list_starter_templates, populate_sample_workspace
 from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
@@ -54,12 +54,6 @@ NAV_PAGES = (
     ("Schedule", "schedule"),
     ("Settings", "settings"),
 )
-
-
-def _schedules_path_for(workspace_path: Path) -> Path:
-    if workspace_path.name == "workspace.json":
-        return workspace_path.with_name("schedules.json")
-    return workspace_path.with_name(f"{workspace_path.stem}.schedules.json")
 
 
 def _check_workspace_file(path: Path) -> None:
@@ -288,9 +282,7 @@ class PlumbStudioMainWindow(QMainWindow):
     @staticmethod
     def _load_workspace(path: Path):
         _check_workspace_file(path)
-        queue = EditorialQueue(str(path))
-        scheduler = LocalSchedulingAdapter(str(_schedules_path_for(path)))
-        return queue, scheduler
+        return open_workspace(str(path))
 
     def set_workspace_path(self, path: str | Path) -> None:
         """Switch workspaces. Raises, leaving the current one open, if unreadable."""
@@ -585,7 +577,7 @@ class PlumbStudioMainWindow(QMainWindow):
         store = open_brief_store(self._queue)
         return {
             "workspace.json": self._workspace_path,
-            "schedules.json": _schedules_path_for(self._workspace_path),
+            "schedules.json": schedules_path_for(self._workspace_path),
             "briefs.json": store.briefs_path,
             "brand.json": store.brand_path,
         }
