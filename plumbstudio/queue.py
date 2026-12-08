@@ -1,12 +1,13 @@
 """Editorial queue backed by local JSON workspace."""
 
 import difflib
-import json
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Dict
 
 from .models import Brief, DraftItem, Revision, ReviewNote, GuidelineCheck
+from ._io import read_json, write_json_atomic
+from .brief_store import find_saved_brief
 from .generator import run_guideline_checks
 
 
@@ -62,12 +63,12 @@ class EditorialQueue:
 
         new_version = len(draft.revisions) + 1
 
-        # Re-run guideline checks using the brief info from the first revision
-        # We need to reconstruct enough brief info for checks
+        if brief is None:
+            brief = find_saved_brief(self.workspace_path, draft.brief_id)
         if brief is not None:
             checks = run_guideline_checks(brief, draft.channel, body, subject)
         else:
-            checks = self._run_checks_for_revision(draft, body, subject)
+            checks = self._checks_without_brief(draft, body, subject)
 
         revision = Revision(
             version=new_version,
@@ -88,36 +89,23 @@ class EditorialQueue:
         self.save()
         return draft
 
-    def _run_checks_for_revision(self, draft: DraftItem, body: str, subject: Optional[str]) -> List[GuidelineCheck]:
-        """Run guideline checks for a revision. Uses a minimal brief reconstruction."""
-        # We need brief info - reconstruct from first revision's context or use stored data
-        # For simplicity, we'll do basic checks here. In a real app, we'd store brief reference.
-        checks = []
-
-        # Check max length (default limits)
+    @staticmethod
+    def _checks_without_brief(draft: DraftItem, body: str, subject: Optional[str]) -> List[GuidelineCheck]:
+        """Only the length can be checked without the brief; say so instead of passing the rest."""
         max_len = 280 if draft.channel == "Social" else 2000
-        total_text = f"{subject or ''} {body}".strip()
-        checks.append(GuidelineCheck(
-            rule="max_length",
-            passed=len(total_text) <= max_len,
-            detail=f"Length {len(total_text)} within limit of {max_len}"
-        ))
-
-        # Basic product mention check - we'd need brief for real check
-        checks.append(GuidelineCheck(
-            rule="required_product",
-            passed=True,
-            detail="Product mention check skipped (brief reference not stored)"
-        ))
-
-        # Basic CTA mention check
-        checks.append(GuidelineCheck(
-            rule="required_cta",
-            passed=True,
-            detail="CTA mention check skipped (brief reference not stored)"
-        ))
-
-        return checks
+        length = len(f"{subject or ''} {body}".strip())
+        return [
+            GuidelineCheck(
+                rule="max_length",
+                passed=length <= max_len,
+                detail=f"Length {length} {'within' if length <= max_len else 'exceeds'} limit of {max_len}",
+            ),
+            GuidelineCheck(
+                rule="brief_reference",
+                passed=False,
+                detail="Brief not found in this workspace: product, CTA and claim checks could not run",
+            ),
+        ]
 
     def request_changes(self, draft_id: str, reviewer: str, note: str) -> DraftItem:
         """Request changes on a draft."""
@@ -140,8 +128,9 @@ class EditorialQueue:
         self.save()
         return draft
 
-    def approve(self, draft_id: str, reviewer: str, note: str = "") -> DraftItem:
-        """Approve a draft."""
+    def approve(self, draft_id: str, reviewer: str, note: str = "", allow_failed: bool = False) -> DraftItem:
+        """Approve a draft. A revision with a failed check needs ``allow_failed``,
+        and that override is written into the approval note."""
         draft = self.drafts.get(draft_id)
         if not draft:
             raise ValueError(f"Draft {draft_id} not found")
@@ -149,6 +138,15 @@ class EditorialQueue:
         latest_revision = draft.latest_revision
         if not latest_revision:
             raise ValueError(f"Draft {draft_id} has no revisions")
+
+        failed = [check.rule for check in latest_revision.checks if not check.passed]
+        if failed and not allow_failed:
+            raise ValueError(
+                f"Draft {draft_id} fails {', '.join(failed)}. Fix the copy, or approve it anyway "
+                "on purpose (CLI: approve --force)."
+            )
+        if failed:
+            note = f"Approved with failed checks: {', '.join(failed)}. {note}".strip()
 
         review_note = ReviewNote(
             author=reviewer,
@@ -190,22 +188,23 @@ class EditorialQueue:
 
     def save(self) -> None:
         """Save queue to workspace file."""
-        data = {
-            "drafts": {did: draft.to_dict() for did, draft in self.drafts.items()}
-        }
-        with open(self.workspace_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        write_json_atomic(
+            self.workspace_path,
+            {"drafts": {did: draft.to_dict() for did, draft in self.drafts.items()}},
+        )
 
     def load(self) -> None:
         """Load queue from workspace file."""
         if not self.workspace_path.exists():
             self.drafts = {}
             return
-
-        with open(self.workspace_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
-        self.drafts = {
-            did: DraftItem.from_dict(draft_data)
-            for did, draft_data in data.get("drafts", {}).items()
-        }
+        data = read_json(self.workspace_path)
+        try:
+            self.drafts = {
+                did: DraftItem.from_dict(dict(draft_data))
+                for did, draft_data in data.get("drafts", {}).items()
+            }
+        except (AttributeError, TypeError, KeyError) as exc:
+            raise ValueError(
+                f"{self.workspace_path} is not a PlumbStudio workspace file ({exc})."
+            ) from exc

@@ -6,6 +6,16 @@ from typing import Optional, List, Dict, Any
 import uuid
 
 
+# "delivered" is the stored key (kept for existing workspaces). Nothing is ever
+# sent by PlumbStudio, so it is always shown as a manual tick-off.
+_STATUS_LABELS = {"delivered": "Marked posted"}
+
+
+def status_label(status: str) -> str:
+    """Human label for a draft or schedule status key."""
+    return _STATUS_LABELS.get(status) or status.replace("_", " ").capitalize()
+
+
 @dataclass
 class BrandGuidelines:
     """Brand guidelines including voice, editorial rules, and channel constraints."""

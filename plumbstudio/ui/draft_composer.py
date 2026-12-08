@@ -38,6 +38,7 @@ from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
 from plumbstudio.scheduler import LocalSchedulingAdapter
 from plumbstudio.ui.ab_comparator import ABVariantComparatorWidget
+from plumbstudio.models import status_label
 from plumbstudio.ui.briefs import find_brief
 from plumbstudio.ui.scorecard_widget import CampaignScorecardWidget
 from plumbstudio.ui.theme import status_pill_colors
@@ -50,10 +51,6 @@ STATUSES = (
     "scheduled",
     "delivered",
 )
-
-
-def status_label(status: str) -> str:
-    return status.replace("_", " ").capitalize()
 
 
 class DiffHighlighter(QSyntaxHighlighter):
@@ -179,9 +176,10 @@ class DraftComposerWidget(QWidget):
         empty_actions.setContentsMargins(0, 6, 0, 0)
         self.empty_load_sample_btn = QPushButton("Load Sample Workspace")
         self.empty_load_sample_btn.setObjectName("emptyLoadSampleBtn")
+        self.empty_load_sample_btn.setProperty("secondary", True)
         self.empty_load_sample_btn.setAccessibleName("Load sample workspace drafts")
         self.empty_new_brief_btn = QPushButton("Go to Brief && Brand")
-        self.empty_new_brief_btn.setObjectName("secondaryButton")
+        self.empty_new_brief_btn.setObjectName("emptyNewBriefBtn")
         self.empty_new_brief_btn.setAccessibleName("Go to Brief and Brand editor")
         self.empty_load_sample_btn.clicked.connect(
             lambda _checked=False: self.load_sample_requested.emit()
@@ -189,11 +187,14 @@ class DraftComposerWidget(QWidget):
         self.empty_new_brief_btn.clicked.connect(
             lambda _checked=False: self.go_to_brief_requested.emit()
         )
-        empty_actions.addWidget(self.empty_load_sample_btn)
         empty_actions.addWidget(self.empty_new_brief_btn)
+        empty_actions.addWidget(self.empty_load_sample_btn)
 
         self.bulk_approve_btn = QPushButton("Bulk Approve")
         self.bulk_approve_btn.setObjectName("draftBulkApproveBtn")
+        self.bulk_approve_btn.setToolTip(
+            "Approve every selected draft whose checks pass. Drafts with failed checks are skipped."
+        )
         self.bulk_approve_btn.setAccessibleName("Bulk approve selected drafts")
         self.bulk_reschedule_btn = QPushButton("Bulk Schedule")
         self.bulk_reschedule_btn.setObjectName("draftBulkRescheduleBtn")
@@ -201,9 +202,11 @@ class DraftComposerWidget(QWidget):
         self.bulk_export_btn = QPushButton("Bulk Export…")
         self.bulk_export_btn.setObjectName("draftBulkExportBtn")
         self.bulk_export_btn.setAccessibleName("Export selected drafts as Markdown")
-        self.bulk_approve_btn.clicked.connect(lambda _c=False: self.bulk_approve())
+        self.bulk_approve_btn.clicked.connect(lambda _c=False: self._bulk_approve_clicked())
         self.bulk_reschedule_btn.clicked.connect(lambda _c=False: self.bulk_reschedule())
         self.bulk_export_btn.clicked.connect(self._bulk_export_dialog)
+        for button in (self.bulk_approve_btn, self.bulk_reschedule_btn, self.bulk_export_btn):
+            button.setProperty("secondary", True)
 
         bulk_row = QHBoxLayout()
         bulk_row.setContentsMargins(0, 4, 0, 0)
@@ -231,6 +234,7 @@ class DraftComposerWidget(QWidget):
         self.hygiene_status_label.setWordWrap(True)
         self.hygiene_fix_btn = QPushButton("Fix Links / UTM / Length")
         self.hygiene_fix_btn.setObjectName("draftHygieneFixBtn")
+        self.hygiene_fix_btn.setProperty("secondary", True)
         self.hygiene_fix_btn.setAccessibleName("Apply one-click link, UTM, and length hygiene fixes")
         self.hygiene_fix_btn.clicked.connect(
             lambda _c=False: self.apply_one_click_hygiene_fix()
@@ -398,6 +402,7 @@ class DraftComposerWidget(QWidget):
         reviewer: Optional[str] = None,
     ) -> int:
         """Approve all selected drafts with Undo/Redo support."""
+        self.bulk_skipped_failed = 0
         targets = draft_ids if draft_ids is not None else self.selected_draft_ids()
         if not targets:
             return 0
@@ -410,6 +415,10 @@ class DraftComposerWidget(QWidget):
         for did in targets:
             draft = self._queue.get_draft(did)
             if draft and draft.revisions and draft.status not in ("scheduled", "delivered"):
+                # A failed check needs a person to look at that draft, not a batch click.
+                if any(not c.passed for c in draft.latest_revision.checks):
+                    self.bulk_skipped_failed += 1
+                    continue
                 self._queue.approve(did, who, note="Bulk approved")
                 approved_count += 1
 
@@ -424,6 +433,16 @@ class DraftComposerWidget(QWidget):
             self.refresh_queue_list()
             self.draft_updated.emit(targets[0])
         return approved_count
+
+    def _bulk_approve_clicked(self) -> None:
+        self.bulk_approve()
+        if self.bulk_skipped_failed:
+            QMessageBox.information(
+                self,
+                "Bulk approve",
+                f"{self.bulk_skipped_failed} draft(s) were not approved because a guideline check "
+                "fails. Open each one, fix it or approve it individually.",
+            )
 
     def bulk_reschedule(
         self,
@@ -750,6 +769,11 @@ class DraftComposerWidget(QWidget):
         self.request_changes_btn.setEnabled(
             draft is not None and not dirty and draft.status != "delivered"
         )
+        # No dead buttons: these need a draft to act on.
+        has_drafts = self.draft_list.count() > 0
+        for button in (self.bulk_approve_btn, self.bulk_reschedule_btn, self.bulk_export_btn):
+            button.setEnabled(has_drafts)
+        self.hygiene_fix_btn.setEnabled(draft is not None)
         if draft is None:
             self.length_label.setText("")
             return
@@ -828,7 +852,8 @@ class DraftComposerWidget(QWidget):
     def _show_compliance(self, checks: List[GuidelineCheck]) -> None:
         colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
         self.compliance_list.clear()
-        for check in checks:
+        # Failures first: the panel is short and a failed check must not need scrolling.
+        for check in sorted(checks, key=lambda c: c.passed):
             detail = check.detail
             if "skipped" in detail:
                 status, key = "NOT CHECKED", "neutral"
@@ -939,7 +964,8 @@ class DraftComposerWidget(QWidget):
             if answer != QMessageBox.Yes:
                 return
         try:
-            self._queue.approve(draft.draft_id, self._name("reviewer"))
+            # The reviewer just answered "Approve anyway"; the queue records the override.
+            self._queue.approve(draft.draft_id, self._name("reviewer"), allow_failed=bool(failed))
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Approve failed", str(exc))
             return

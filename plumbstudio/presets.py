@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ._io import write_json_atomic
 from .models import BrandGuidelines
 
 
@@ -98,14 +99,31 @@ class PresetManager:
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         self.presets_path = self.workspace_dir / "presets.json"
         self.presets: Dict[str, BrandPreset] = {}
+        self.load_warning = ""  # set when presets.json was damaged; the UI shows it
         self.load()
 
     def load(self) -> None:
+        self.load_warning = ""
         if not self.presets_path.exists():
             self.presets = {p.preset_id: p for p in builtin_presets()}
             return
-        data = json.loads(self.presets_path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(self.presets_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            # Damaged presets must not stop the app from opening: use the built-ins,
+            # but keep the damaged file, because the next save overwrites presets.json.
+            self.presets = {p.preset_id: p for p in builtin_presets()}
+            damaged = self.presets_path.with_name(self.presets_path.name + ".damaged")
+            try:
+                damaged.write_bytes(self.presets_path.read_bytes())
+                kept = f" A copy was kept as {damaged.name}."
+            except OSError:
+                kept = ""
+            self.load_warning = f"{self.presets_path.name} is damaged; using the built-in presets.{kept}"
+            return
         raw_list = data.get("presets", []) if isinstance(data, dict) else data
+        if not isinstance(raw_list, list):
+            raw_list = []
         self.presets = {}
         for entry in raw_list:
             if isinstance(entry, dict):
@@ -113,8 +131,7 @@ class PresetManager:
                 self.presets[preset.preset_id] = preset
 
     def save(self) -> None:
-        payload = {"presets": [p.to_dict() for p in self.presets.values()]}
-        self.presets_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        write_json_atomic(self.presets_path, {"presets": [p.to_dict() for p in self.presets.values()]})
 
     def list_presets(self) -> List[BrandPreset]:
         return list(self.presets.values())

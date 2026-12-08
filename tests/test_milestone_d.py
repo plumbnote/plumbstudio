@@ -32,10 +32,10 @@ def test_reschedule_and_ics_export_core(tmp_path):
     queue.approve(draft.draft_id, reviewer="lead")
 
     scheduler = LocalSchedulingAdapter(str(tmp_path / "schedules.json"))
-    rec = scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+    rec = scheduler.schedule(draft, "2099-12-01T10:00:00Z")
 
-    updated = scheduler.reschedule(rec.schedule_id, "2026-12-05T15:30:00Z")
-    assert updated.scheduled_for == "2026-12-05T15:30:00Z"
+    updated = scheduler.reschedule(rec.schedule_id, "2099-12-05T15:30:00Z")
+    assert updated.scheduled_for == "2099-12-05T15:30:00Z"
     assert updated.status == "scheduled"
 
     ics_path = tmp_path / "campaign.ics"
@@ -43,14 +43,14 @@ def test_reschedule_and_ics_export_core(tmp_path):
     ics_text = ics_path.read_text(encoding="utf-8")
     assert "BEGIN:VCALENDAR" in ics_text
     assert "BEGIN:VEVENT" in ics_text
-    assert "DTSTART:20261205T153000Z" in ics_text
+    assert "DTSTART:20991205T153000Z" in ics_text
     assert "END:VCALENDAR" in ics_text
     assert f"UID:{rec.schedule_id}@plumbstudio.plumbnote.com" in ics_text
 
     # Delivered schedule cannot be rescheduled
     scheduler.mark_delivered(rec.schedule_id)
     with pytest.raises(ValueError, match="already delivered"):
-        scheduler.reschedule(rec.schedule_id, "2026-12-06T10:00:00Z")
+        scheduler.reschedule(rec.schedule_id, "2099-12-06T10:00:00Z")
 
 
 def test_preset_manager_crud_and_json_import_export(tmp_path):
@@ -155,7 +155,7 @@ def test_milestone_d_end_to_end_offscreen_gui(tmp_path):
     window.schedule_view.refresh()
 
     sched_id = window.schedule_view.schedule_draft_id(
-        draft.draft_id, "2026-12-10T09:00:00Z"
+        draft.draft_id, "2099-12-10T09:00:00Z"
     )
     # Select the new schedule row in the table
     for row in range(window.schedule_view.table.rowCount()):
@@ -164,16 +164,16 @@ def test_milestone_d_end_to_end_offscreen_gui(tmp_path):
             window.schedule_view.table.setCurrentCell(row, 0)
             break
 
-    new_dt = QDateTime(QDate(2026, 12, 15), QTime(14, 30), QTimeZone(b"UTC"))
+    new_dt = QDateTime(QDate(2099, 12, 15), QTime(14, 30), QTimeZone(b"UTC"))
     window.schedule_view.schedule_datetime.setDateTime(new_dt)
     rescheduled_id = window.schedule_view.reschedule_selected()
     assert rescheduled_id == sched_id
-    assert window.scheduler.schedules[sched_id].scheduled_for == "2026-12-15T14:30:00Z"
+    assert window.scheduler.schedules[sched_id].scheduled_for == "2099-12-15T14:30:00Z"
 
     ics_out = tmp_path / "board_export.ics"
     window.schedule_view.export_ics(ics_out)
     ics_content = ics_out.read_text(encoding="utf-8")
     assert "BEGIN:VCALENDAR" in ics_content
-    assert "DTSTART:20261215T143000Z" in ics_content
+    assert "DTSTART:20991215T143000Z" in ics_content
 
     window.close()

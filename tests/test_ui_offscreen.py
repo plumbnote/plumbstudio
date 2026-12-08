@@ -128,8 +128,11 @@ def _approved_board(queue, schedules, minutes=-5):
     queue.approve(draft_id, "reviewer")
     scheduler = LocalSchedulingAdapter(str(schedules))
     board = ScheduleBoardWidget(queue, scheduler)
-    when = datetime.now(timezone.utc) + timedelta(minutes=minutes)
-    schedule_id = board.schedule_draft_id(draft_id, when.isoformat())
+    now = datetime.now(timezone.utc)
+    schedule_id = board.schedule_draft_id(draft_id, (now + timedelta(hours=1)).isoformat())
+    # Already-due items need the explicit opt-in; the board itself refuses past times.
+    scheduler.reschedule(schedule_id, (now + timedelta(minutes=minutes)).isoformat(), allow_past=True)
+    board.refresh()
     return board, scheduler, draft_id, schedule_id
 
 
@@ -242,8 +245,9 @@ def test_ai_toggle_lists_providers(qapp, workspace_paths, tmp_path):
 
 @pytest.mark.parametrize("succeeds", [True, False])
 def test_ai_generation_and_template_fallback(
-    qapp, workspace_paths, sample_brief_dict, tmp_path, monkeypatch, succeeds
+    qapp, workspace_paths, sample_brief_dict, tmp_path, monkeypatch, succeeds, dialogs
 ):
+    dialogs["answer"] = QMessageBox.Yes  # consent to send the brief
     def fake(brief, channel, **kwargs):
         assert kwargs["provider"] == "local-llm"
         if succeeds:
@@ -262,6 +266,34 @@ def test_ai_generation_and_template_fallback(
     assert authors == ({"ai:local-llm"} if succeeds else {"generator"})
     assert ("local template" in widget.last_notice) is not succeeds
     assert widget.generate_btn.isEnabled()
+
+
+def test_ai_generation_needs_consent_before_anything_is_sent(
+    qapp, workspace_paths, sample_brief_dict, tmp_path, monkeypatch, dialogs
+):
+    sent = []
+    monkeypatch.setattr(
+        providers, "generate_channel_copy_ai", lambda brief, channel, **kw: sent.append(channel) or ("AI copy", None)
+    )
+    queue = EditorialQueue(str(workspace_paths[0]))
+    widget = BriefWorkspaceWidget(queue, providers_path=_providers_file(tmp_path))
+    widget.load_from_dict(sample_brief_dict)
+    widget.ai_toggle.setChecked(True)
+
+    dialogs["answer"] = QMessageBox.No
+    widget._on_generate()
+    assert not widget.is_generating and sent == [] and queue.list_drafts() == []
+    kind, title, text = dialogs["calls"][-1]
+    assert kind == "question" and "Send brief" in title and "127.0.0.1" in text
+
+    dialogs["answer"] = QMessageBox.Yes
+    widget._on_generate()
+    _wait(qapp, lambda: not widget.is_generating)
+    assert sent and len(queue.list_drafts()) == len(sent)
+    asked = len(dialogs["calls"])
+    widget._on_generate()  # same provider, same session: not asked again
+    _wait(qapp, lambda: not widget.is_generating)
+    assert len(dialogs["calls"]) == asked
 
 
 def test_ai_without_providers_falls_back(qapp, workspace_paths, sample_brief_dict):

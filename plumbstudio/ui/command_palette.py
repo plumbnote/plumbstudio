@@ -47,7 +47,7 @@ class CommandPaletteDialog(QDialog):
             "Type to filter PlumbStudio actions and press Enter to run."
         )
         self.setModal(True)
-        self.resize(520, 360)
+        self.resize(760, 420)
 
         self.search_input = QLineEdit()
         self.search_input.setObjectName("commandPaletteSearch")

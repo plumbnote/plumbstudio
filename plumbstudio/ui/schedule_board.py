@@ -1,4 +1,4 @@
-"""Scheduling and delivery board."""
+"""Schedule board: plan when approved copy goes out and tick it off. Nothing is published."""
 
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbstudio.models import ScheduleRecord
+from plumbstudio.models import ScheduleRecord, status_label
 from plumbstudio.queue import EditorialQueue
-from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.scheduler import LocalSchedulingAdapter, parse_utc as _parse_utc
 from plumbstudio.ui.checklist_widget import PrePublishChecklistWidget
 from plumbstudio.ui.theme import status_pill_colors
 
@@ -38,19 +38,8 @@ COLUMNS = ("When (UTC)", "Channel", "Draft", "Revision", "Status", "Schedule ID"
 STATUS_COLUMN = 4
 
 
-def _parse_utc(value: str) -> Optional[datetime]:
-    """Parse an ISO-8601 timestamp; naive values are taken as UTC."""
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
-
-
 class ScheduleBoardWidget(QWidget):
-    """Approve drafts for delivery, calendar view, and exports."""
+    """Schedule approved drafts, calendar view, manual tick-off and exports."""
 
     schedules_changed = Signal()
     status_message = Signal(str)
@@ -81,22 +70,33 @@ class ScheduleBoardWidget(QWidget):
 
         self.schedule_btn = QPushButton("Schedule")
         self.schedule_btn.setObjectName("scheduleBtn")
-        self.run_due_btn = QPushButton("Run Due Deliveries")
-        self.run_due_btn.setObjectName("scheduleRunDueBtn")
-        self.run_due_btn.setToolTip(
-            "The local adapter records delivery; it does not post to any service."
+        self.publish_note = QLabel(
+            "PlumbStudio plans posting dates; it does not publish to any channel. "
+            "Export the calendar or the copy, post it yourself, then mark it posted here."
         )
-        self.mark_delivered_btn = QPushButton("Mark Delivered")
+        self.publish_note.setObjectName("mutedLabel")
+        self.publish_note.setWordWrap(True)
+        self.run_due_btn = QPushButton("Mark Due as Posted")
+        self.run_due_btn.setObjectName("scheduleRunDueBtn")
+        self.run_due_btn.setProperty("secondary", True)
+        self.run_due_btn.setToolTip(
+            "Records every item whose time has passed as posted. Nothing is sent."
+        )
+        self.mark_delivered_btn = QPushButton("Mark Posted")
         self.mark_delivered_btn.setObjectName("secondaryButton")
+        self.mark_delivered_btn.setToolTip("Records the selected item as posted. Nothing is sent.")
         self.reschedule_btn = QPushButton("Reschedule Selected")
         self.reschedule_btn.setObjectName("scheduleRescheduleBtn")
-        self.reschedule_btn.setAccessibleName("Reschedule selected campaign delivery")
+        self.reschedule_btn.setProperty("secondary", True)
+        self.reschedule_btn.setToolTip("Move the selected item to the date and time chosen above.")
+        self.reschedule_btn.setAccessibleName("Reschedule selected item")
         self.export_json_btn = QPushButton("Export JSON…")
         self.export_json_btn.setObjectName("secondaryButton")
         self.export_csv_btn = QPushButton("Export CSV…")
         self.export_csv_btn.setObjectName("secondaryButton")
         self.export_ics_btn = QPushButton("Export .ics…")
         self.export_ics_btn.setObjectName("scheduleExportIcsBtn")
+        self.export_ics_btn.setProperty("secondary", True)
         self.export_ics_btn.setAccessibleName("Export campaign calendar as iCalendar (.ics)")
 
         self.calendar = QCalendarWidget()
@@ -120,11 +120,11 @@ class ScheduleBoardWidget(QWidget):
 
         form = QFormLayout()
         form.addRow("Approved draft", self.draft_selector)
-        form.addRow("Deliver at (UTC)", self.schedule_datetime)
+        form.addRow("Post at (UTC)", self.schedule_datetime)
         schedule_row = QHBoxLayout()
         schedule_row.addLayout(form, 1)
         schedule_row.addWidget(self.schedule_btn, 0, Qt.AlignBottom)
-        schedule_group = QGroupBox("Schedule delivery")
+        schedule_group = QGroupBox("Schedule an approved draft")
         schedule_group.setLayout(schedule_row)
 
         calendar_panel = QWidget()
@@ -158,6 +158,7 @@ class ScheduleBoardWidget(QWidget):
         self.checklist_widget = PrePublishChecklistWidget(queue.workspace_path.parent)
 
         layout = QVBoxLayout(self)
+        layout.addWidget(self.publish_note)
         layout.addWidget(schedule_group)
         layout.addWidget(self.checklist_widget)
         layout.addWidget(split, 1)
@@ -239,7 +240,7 @@ class ScheduleBoardWidget(QWidget):
             highlight = QTextCharFormat()
             highlight.setBackground(QColor(colors["pass_bg"]))
             highlight.setForeground(QColor(colors["pass_fg"]))
-            highlight.setToolTip(f"{count} delivery(ies)")
+            highlight.setToolTip(f"{count} scheduled item(s)")
             self.calendar.setDateTextFormat(QDate(*key), highlight)
 
     def _populate_table(self) -> None:
@@ -250,9 +251,13 @@ class ScheduleBoardWidget(QWidget):
         if self._day_filter is not None:
             records = [r for r in records if self._record_date(r) == self._day_filter]
             day = self._day_filter.toString("yyyy-MM-dd")
-            self.filter_label.setText(f"Deliveries on {day}: {len(records)}")
+            self.filter_label.setText(f"Scheduled for {day}: {len(records)}")
         else:
-            self.filter_label.setText(f"All deliveries: {len(records)}")
+            self.filter_label.setText(
+                f"All scheduled items: {len(records)}"
+                if records
+                else "Nothing scheduled yet. Approve a draft, then schedule it above."
+            )
         colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
         keys = {"delivered": "pass", "failed": "fail", "scheduled": "accent"}
 
@@ -266,7 +271,7 @@ class ScheduleBoardWidget(QWidget):
                 record.channel,
                 record.draft_id,
                 f"v{record.revision}",
-                record.status,
+                status_label(record.status),
                 record.schedule_id,
             ]
             for col, value in enumerate(values):
@@ -287,6 +292,7 @@ class ScheduleBoardWidget(QWidget):
         self.mark_delivered_btn.setEnabled(
             record is not None and record.status == "scheduled"
         )
+        self.reschedule_btn.setEnabled(record is not None and record.status != "delivered")
         self.schedule_btn.setEnabled(self.draft_selector.count() > 0)
 
     def _selected_schedule_id(self) -> Optional[str]:
@@ -342,7 +348,7 @@ class ScheduleBoardWidget(QWidget):
         for record in stale:
             self._scheduler.mark_failed(
                 record.schedule_id,
-                "Not delivered: the scheduled revision is no longer approved.",
+                "Not posted: the scheduled revision is no longer approved.",
             )
         return len(stale)
 
@@ -365,11 +371,11 @@ class ScheduleBoardWidget(QWidget):
             # TypeError: the core cannot compare timestamps saved without a zone.
             self.refresh()
             self.schedules_changed.emit()
-            QMessageBox.warning(self, "Due deliveries failed", str(exc))
+            QMessageBox.warning(self, "Mark due as posted failed", str(exc))
             return
         self.refresh()
         self.schedules_changed.emit()
-        message = f"Delivered {len(delivered)} schedule(s)."
+        message = f"Marked {len(delivered)} due item(s) as posted (nothing was sent)."
         if blocked:
             message += f" Blocked {blocked} whose revision is no longer approved."
         self.status_message.emit(message)
@@ -377,12 +383,12 @@ class ScheduleBoardWidget(QWidget):
     def _mark_delivered(self) -> None:
         record = self._scheduler.schedules.get(self._selected_schedule_id() or "")
         if record is None or record.status != "scheduled":
-            self.status_message.emit("Select a pending schedule to mark delivered.")
+            self.status_message.emit("Select a scheduled item to mark as posted.")
             return
         if self._is_stale(record):
             QMessageBox.warning(
                 self,
-                "Mark delivered",
+                "Mark posted",
                 "The scheduled revision is no longer approved.",
             )
             return
@@ -390,11 +396,11 @@ class ScheduleBoardWidget(QWidget):
             record = self._scheduler.mark_delivered(record.schedule_id)
             self._mark_drafts_delivered([record])
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Mark delivered failed", str(exc))
+            QMessageBox.warning(self, "Mark posted failed", str(exc))
             return
         self.refresh()
         self.schedules_changed.emit()
-        self.status_message.emit(f"Marked {record.schedule_id} delivered.")
+        self.status_message.emit(f"Marked {record.schedule_id} as posted (nothing was sent).")
 
     def reschedule_selected(self, when: Optional[str] = None) -> Optional[str]:
         """Reschedule the currently selected schedule row to ``when`` (or picker UTC time)."""
@@ -429,8 +435,8 @@ class ScheduleBoardWidget(QWidget):
         # The default name differs from schedules.json, the live data file.
         path, _ = QFileDialog.getSaveFileName(
             self,
-            f"Export delivery history as {label}",
-            f"deliveries.{suffix}",
+            f"Export schedule as {label}",
+            f"schedule-export.{suffix}",
             f"{label} (*.{suffix})",
         )
         if not path:
@@ -440,7 +446,7 @@ class ScheduleBoardWidget(QWidget):
         except OSError as exc:
             QMessageBox.warning(self, "Export failed", str(exc))
             return
-        self.status_message.emit(f"Exported delivery history to {path}")
+        self.status_message.emit(f"Exported schedule to {path}")
 
     def _export_ics_dialog(self) -> None:
         self._export_dialog("ics", self.export_ics)

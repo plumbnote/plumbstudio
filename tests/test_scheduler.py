@@ -50,7 +50,7 @@ class TestScheduler(unittest.TestCase):
 
         # Draft is in awaiting_review status, not approved
         with self.assertRaises(ValueError) as cm:
-            self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+            self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         self.assertIn("not approved", str(cm.exception))
 
     def test_reject_draft_with_no_approved_revision(self):
@@ -67,7 +67,7 @@ class TestScheduler(unittest.TestCase):
         self.queue.save()
 
         with self.assertRaises(ValueError) as cm:
-            self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+            self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         self.assertIn("no approved revision", str(cm.exception).lower())
 
     def test_reject_draft_latest_revision_not_approved(self):
@@ -85,7 +85,7 @@ class TestScheduler(unittest.TestCase):
         self.queue.save()
 
         with self.assertRaises(ValueError) as cm:
-            self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+            self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         self.assertIn("does not match approved revision", str(cm.exception))
 
     def test_schedule_approved_draft(self):
@@ -93,7 +93,7 @@ class TestScheduler(unittest.TestCase):
         draft = self._create_approved_draft("Email")
         draft_id = draft.draft_id
 
-        scheduled_for = "2026-12-01T10:00:00Z"
+        scheduled_for = "2099-12-01T10:00:00Z"
         schedule = self.scheduler.schedule(draft, scheduled_for)
 
         self.assertEqual(schedule.draft_id, draft_id)
@@ -110,7 +110,7 @@ class TestScheduler(unittest.TestCase):
     def test_schedule_persists(self):
         """Test that schedules persist across reloads."""
         draft = self._create_approved_draft("Email")
-        schedule = self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+        schedule = self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         schedule_id = schedule.schedule_id
 
         # Reload scheduler
@@ -124,7 +124,7 @@ class TestScheduler(unittest.TestCase):
     def test_mark_delivered(self):
         """Test marking a schedule as delivered."""
         draft = self._create_approved_draft("Email")
-        schedule = self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+        schedule = self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         schedule_id = schedule.schedule_id
 
         delivered = self.scheduler.mark_delivered(schedule_id, receipt="receipt-123")
@@ -136,7 +136,7 @@ class TestScheduler(unittest.TestCase):
     def test_mark_failed(self):
         """Test marking a schedule as failed."""
         draft = self._create_approved_draft("Email")
-        schedule = self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+        schedule = self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         schedule_id = schedule.schedule_id
 
         failed = self.scheduler.mark_failed(schedule_id, "Connection timeout")
@@ -150,7 +150,7 @@ class TestScheduler(unittest.TestCase):
 
         # Schedule one in the past (due)
         past = (datetime.utcnow() - timedelta(hours=1)).isoformat() + "Z"
-        schedule1 = self.scheduler.schedule(draft, past)
+        schedule1 = self.scheduler.schedule(draft, past, allow_past=True)
 
         # Schedule one in the future (not due)
         future = (datetime.utcnow() + timedelta(hours=1)).isoformat() + "Z"
@@ -186,7 +186,7 @@ class TestScheduler(unittest.TestCase):
     def test_deliver_specific_schedule(self):
         """Test delivering a specific schedule by ID."""
         draft = self._create_approved_draft("Email")
-        schedule = self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+        schedule = self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         schedule_id = schedule.schedule_id
 
         # This is not directly tested in scheduler - it's done via CLI
@@ -199,8 +199,8 @@ class TestScheduler(unittest.TestCase):
         draft1 = self._create_approved_draft("Email")
         draft2 = self._create_approved_draft("Social")
 
-        self.scheduler.schedule(draft1, "2026-12-01T10:00:00Z")
-        self.scheduler.schedule(draft2, "2026-12-01T11:00:00Z")
+        self.scheduler.schedule(draft1, "2099-12-01T10:00:00Z")
+        self.scheduler.schedule(draft2, "2099-12-01T11:00:00Z")
 
         email_schedules = self.scheduler.list_schedules(channel="Email")
         social_schedules = self.scheduler.list_schedules(channel="Social")
@@ -213,7 +213,7 @@ class TestScheduler(unittest.TestCase):
     def test_list_schedules_filter_by_status(self):
         """Test listing schedules filtered by status."""
         draft = self._create_approved_draft("Email")
-        schedule = self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+        schedule = self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
 
         scheduled = self.scheduler.list_schedules(status="scheduled")
         self.assertEqual(len(scheduled), 1)
@@ -229,7 +229,7 @@ class TestScheduler(unittest.TestCase):
 
         self.assertEqual(draft.status, "approved")
 
-        self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+        self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
 
         draft = self.queue.get_draft(draft_id)
         self.assertEqual(draft.status, "scheduled")

@@ -9,10 +9,10 @@
     shortcut plus an "Apps & features" uninstall entry.
 
     Install:
-        irm https://raw.githubusercontent.com/stepan4002/plumbstudio/main/install.ps1 | iex
+        irm https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.ps1 | iex
 
     Uninstall:
-        $env:PLUMBSTUDIO_UNINSTALL = "1"; irm https://raw.githubusercontent.com/stepan4002/plumbstudio/main/install.ps1 | iex
+        $env:PLUMBSTUDIO_UNINSTALL = "1"; irm https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.ps1 | iex
     or from a saved copy:
         .\install.ps1 -Uninstall
 
@@ -37,7 +37,7 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is much faster without the progress bar
 
-$Repo = "stepan4002/plumbstudio"
+$Repo = "plumbnote/plumbstudio"
 $Version = $Version.TrimStart("v")
 $Tag = "v$Version"
 if (-not $ReleaseBase) { $ReleaseBase = "https://github.com/$Repo/releases/download/$Tag" }

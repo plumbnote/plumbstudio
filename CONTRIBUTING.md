@@ -8,12 +8,12 @@ Thank you for contributing to PlumbStudio!
 python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 # Windows PowerShell: .\.venv\Scripts\Activate.ps1
-pip install -e ".[gui]" pytest
+pip install -e ".[gui,dev]"
 ```
 
 ## Running Tests & Demo
 
-All pull requests must keep the standalone demo, core unit/CLI tests, and headless Qt 6 GUI tests passing:
+All pull requests must keep the end-to-end demo, core unit/CLI tests, and headless Qt 6 GUI tests passing:
 
 ```sh
 python demo/run.py

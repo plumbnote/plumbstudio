@@ -232,7 +232,7 @@ class TestCLI(unittest.TestCase):
         # Schedule
         result = self.run_cli([
             "schedule", draft_id,
-            "--at", "2026-12-01T10:00:00Z",
+            "--at", "2099-12-01T10:00:00Z",
         ])
 
         self.assertEqual(result.returncode, 0, f"stderr: {result.stderr}")
@@ -259,7 +259,7 @@ class TestCLI(unittest.TestCase):
         # Try to schedule without approval
         result = self.run_cli([
             "schedule", draft_id,
-            "--at", "2026-12-01T10:00:00Z",
+            "--at", "2099-12-01T10:00:00Z",
         ])
 
         self.assertNotEqual(result.returncode, 0)
@@ -284,7 +284,7 @@ class TestCLI(unittest.TestCase):
 
         # Approve and schedule in the past
         self.run_cli(["approve", draft_id, "--reviewer", "reviewer1"])
-        self.run_cli(["schedule", draft_id, "--at", "2020-01-01T10:00:00Z"])
+        self.run_cli(["schedule", draft_id, "--at", "2020-01-01T10:00:00Z", "--allow-past"])
 
         # Get schedule ID
         sched_result = self.run_cli(["schedules"])
@@ -304,7 +304,7 @@ class TestCLI(unittest.TestCase):
         result = self.run_cli(["deliver", schedule_id])
 
         self.assertEqual(result.returncode, 0, f"stderr: {result.stderr}")
-        self.assertIn("Delivered schedule", result.stdout)
+        self.assertIn("as posted", result.stdout)
 
     def test_deliver_all_due(self):
         """Test deliver --all-due."""
@@ -325,13 +325,13 @@ class TestCLI(unittest.TestCase):
 
         # Approve and schedule in the past
         self.run_cli(["approve", draft_id, "--reviewer", "reviewer1"])
-        self.run_cli(["schedule", draft_id, "--at", "2020-01-01T10:00:00Z"])
+        self.run_cli(["schedule", draft_id, "--at", "2020-01-01T10:00:00Z", "--allow-past"])
 
         # Deliver all due
         result = self.run_cli(["deliver", "--all-due"])
 
         self.assertEqual(result.returncode, 0, f"stderr: {result.stderr}")
-        self.assertIn("Delivered schedule", result.stdout)
+        self.assertIn("as posted", result.stdout)
 
     def test_schedules_command(self):
         """Test the schedules command."""
@@ -352,7 +352,7 @@ class TestCLI(unittest.TestCase):
 
         # Approve and schedule
         self.run_cli(["approve", draft_id, "--reviewer", "reviewer1"])
-        self.run_cli(["schedule", draft_id, "--at", "2026-12-01T10:00:00Z"])
+        self.run_cli(["schedule", draft_id, "--at", "2099-12-01T10:00:00Z"])
 
         # List schedules
         result = self.run_cli(["schedules"])
@@ -386,13 +386,13 @@ class TestCLI(unittest.TestCase):
 
         # Schedule both
         for draft_id in draft_ids:
-            result = self.run_cli(["schedule", draft_id, "--at", "2026-12-01T10:00:00Z"])
+            result = self.run_cli(["schedule", draft_id, "--at", "2099-12-01T10:00:00Z"])
             self.assertEqual(result.returncode, 0)
 
         # Deliver all due as of after scheduled time
-        result = self.run_cli(["deliver", "--all-due", "--as-of", "2026-12-02T00:00:00Z"])
+        result = self.run_cli(["deliver", "--all-due", "--as-of", "2099-12-02T00:00:00Z"])
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.count("Delivered schedule"), 2)
+        self.assertEqual(result.stdout.count("as posted"), 2)
 
         # Verify queue reflects delivered status
         delivered_queue = self.run_cli(["queue", "--status", "delivered"])

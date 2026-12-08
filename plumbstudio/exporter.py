@@ -6,7 +6,23 @@ import html
 from pathlib import Path
 from typing import Iterable, List, Optional
 
-from .models import DraftItem, ScheduleRecord
+from .models import DraftItem, ScheduleRecord, status_label
+
+SCHEDULE_NOTE = (
+    "Planned dates only. PlumbStudio does not publish to any channel; "
+    "\"Marked posted\" means someone ticked the item off by hand."
+)
+
+
+def _md_inline(value: object) -> str:
+    """One line of user text that cannot open a heading, table cell, code span or HTML tag."""
+    text = " ".join(str(value).split())
+    return text.replace("\\", "\\\\").replace("|", "\\|").replace("`", "'").replace("<", "&lt;")
+
+
+def _md_quote(body: str) -> str:
+    """User copy as a blockquote, so headings or tables inside it stay inside it."""
+    return "\n".join(f"> {line}".rstrip() for line in str(body).replace("<", "&lt;").splitlines())
 
 
 def export_campaign_markdown(
@@ -32,41 +48,45 @@ def export_campaign_markdown(
         lines.append("")
         for draft in draft_list:
             rev = draft.latest_revision
-            status_label = draft.status.replace("_", " ").title()
-            lines.append(f"### {draft.channel} (`{draft.draft_id}`) — {status_label}")
+            lines.append(
+                f"### {_md_inline(draft.channel)} (`{_md_inline(draft.draft_id)}`) — {status_label(draft.status)}"
+            )
             lines.append("")
             if rev is None:
                 lines.append("_No revisions yet._")
                 lines.append("")
                 continue
             lines.append(
-                f"- **Revision:** v{rev.version} by `{rev.author or 'unknown'}`"
+                f"- **Revision:** v{rev.version} by `{_md_inline(rev.author or 'unknown')}`"
             )
             if draft.approved_revision is not None:
                 lines.append(
-                    f"- **Approved:** v{draft.approved_revision} by `{draft.approved_by or 'reviewer'}`"
+                    f"- **Approved:** v{draft.approved_revision} by `{_md_inline(draft.approved_by or 'reviewer')}`"
                 )
             if rev.subject:
-                lines.append(f"- **Subject:** {rev.subject}")
+                lines.append(f"- **Subject:** {_md_inline(rev.subject)}")
             lines.append("")
-            lines.append(rev.body)
+            lines.append(_md_quote(rev.body))
             lines.append("")
             if rev.checks:
                 lines.append("**Guideline Checks:**")
                 for chk in rev.checks:
                     badge = "PASS" if chk.passed else "FAIL"
-                    lines.append(f"- [{badge}] `{chk.rule}`: {chk.detail}")
+                    lines.append(f"- [{badge}] `{_md_inline(chk.rule)}`: {_md_inline(chk.detail)}")
                 lines.append("")
 
     if schedule_list:
-        lines.append("## Delivery Schedule")
+        lines.append("## Schedule")
         lines.append("")
-        lines.append("| Schedule ID | Draft | Channel | Rev | Scheduled For | Status | Delivered At |")
+        lines.append(f"_{SCHEDULE_NOTE}_")
+        lines.append("")
+        lines.append("| Schedule ID | Draft | Channel | Rev | Scheduled For | Status | Marked posted at |")
         lines.append("| --- | --- | --- | --- | --- | --- | --- |")
         for rec in schedule_list:
             lines.append(
-                f"| `{rec.schedule_id}` | `{rec.draft_id}` | {rec.channel} | v{rec.revision} | "
-                f"{rec.scheduled_for} | {rec.status} | {rec.delivered_at or ''} |"
+                f"| `{_md_inline(rec.schedule_id)}` | `{_md_inline(rec.draft_id)}` | {_md_inline(rec.channel)} "
+                f"| v{rec.revision} | {_md_inline(rec.scheduled_for)} | {status_label(rec.status)} "
+                f"| {_md_inline(rec.delivered_at or '')} |"
             )
         lines.append("")
 
@@ -86,8 +106,8 @@ def export_campaign_html(
     cards: List[str] = []
     for draft in draft_list:
         rev = draft.latest_revision
-        status_cls = f"status-{esc(draft.status)}"
-        status_text = esc(draft.status.replace("_", " ").title())
+        status_cls = "status-" + "".join(ch for ch in draft.status if ch.isalnum() or ch == "_")
+        status_text = esc(status_label(draft.status))
         body_html = "<p><em>No revisions yet.</em></p>"
         meta_html = ""
         checks_html = ""
@@ -134,15 +154,16 @@ def export_campaign_html(
                 f"<td>{esc(rec.channel)}</td>"
                 f"<td>v{rec.revision}</td>"
                 f"<td>{esc(rec.scheduled_for)}</td>"
-                f"<td>{esc(rec.status)}</td>"
+                f"<td>{esc(status_label(rec.status))}</td>"
                 f"<td>{esc(rec.delivered_at or '')}</td>"
                 "</tr>"
             )
         schedule_rows = (
-            "<h2>Delivery Schedule</h2>"
+            "<h2>Schedule</h2>"
+            f"<p class='summary'>{esc(SCHEDULE_NOTE)}</p>"
             "<table><thead><tr>"
             "<th>Schedule ID</th><th>Draft</th><th>Channel</th><th>Rev</th>"
-            "<th>Scheduled For</th><th>Status</th><th>Delivered At</th>"
+            "<th>Scheduled For</th><th>Status</th><th>Marked posted at</th>"
             "</tr></thead><tbody>"
             + "".join(rows)
             + "</tbody></table>"

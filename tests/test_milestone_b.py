@@ -62,15 +62,16 @@ def test_campaign_markdown_and_html_export(tmp_path):
     queue.approve(drafts[0].draft_id, reviewer="editor")
 
     scheduler = LocalSchedulingAdapter(str(tmp_path / "schedules.json"))
-    rec = scheduler.schedule(drafts[0], "2026-12-01T10:00:00Z")
+    rec = scheduler.schedule(drafts[0], "2099-12-01T10:00:00Z")
     scheduler.mark_delivered(rec.schedule_id, receipt="ok-1")
 
     md = export_campaign_markdown(queue.list_drafts(), schedules=scheduler.list_schedules())
     assert "# PlumbStudio Campaign Export" in md
     assert "## Channel Drafts" in md
-    assert "## Delivery Schedule" in md
+    assert "## Schedule" in md
     assert rec.schedule_id in md
-    assert "Field Notes <Kit>" in md
+    # Raw HTML from a brief must not become live markup in a rendered Markdown export
+    assert "Field Notes &lt;Kit>" in md and "<Kit>" not in md
 
     html_doc = export_campaign_html(queue.list_drafts(), schedules=scheduler.list_schedules())
     assert "<!DOCTYPE html>" in html_doc

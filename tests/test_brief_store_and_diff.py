@@ -177,7 +177,7 @@ class TestRevisionDiffAndScheduleExport(unittest.TestCase):
         drafts = generate_drafts(self.brief, channels=["Email"])
         self.queue.enqueue(drafts)
         draft = self.queue.approve(drafts[0].draft_id, "reviewer")
-        schedule = self.scheduler.schedule(draft, "2026-12-01T10:00:00Z")
+        schedule = self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         self.scheduler.mark_delivered(schedule.schedule_id, receipt="receipt-1")
 
         json_path = self.root / "history" / "schedules.json"
