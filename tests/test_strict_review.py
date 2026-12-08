@@ -150,3 +150,98 @@ def test_pst09_exports_refuse_live_data_files(tmp_path):
     # An ordinary export name, even reused, is fine.
     scheduler.export_json(tmp_path / "schedule-export.json")
     scheduler.export_json(tmp_path / "schedule-export.json")
+
+
+# -- PST-11: default workspace does not depend on the launch folder --------------
+
+
+def test_pst11_default_workspace_is_per_user_unless_a_legacy_one_exists(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from plumbstudio.queue import default_workspace_path
+
+    home, cwd = tmp_path / "home", tmp_path / "somewhere"
+    cwd.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.chdir(cwd)
+    assert default_workspace_path() == (home / ".plumbstudio" / "workspace.json", None)
+    legacy = cwd / ".plumbstudio" / "workspace.json"
+    legacy.parent.mkdir()
+    legacy.write_text('{"drafts": {}}', encoding="utf-8")
+    path, notice = default_workspace_path()
+    assert path.resolve() == legacy.resolve() and "current folder" in notice
+
+
+# -- PST-12 / SU-02: shared settings ----------------------------------------------
+
+
+def test_pst12_settings_follow_plumbnote_home_and_merge(tmp_path, monkeypatch):
+    from plumbstudio.settings_sync import default_settings_path, save_shared_theme
+
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
+    assert default_settings_path() == tmp_path / "settings.json"
+    (tmp_path / "settings.json").write_text('{"workspace_root": "C:/w", "theme": "dark"}', encoding="utf-8")
+    save_shared_theme("light")
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {
+        "workspace_root": "C:/w", "theme": "light"
+    }
+
+
+def test_pst12_unreadable_settings_are_never_overwritten(tmp_path):
+    from plumbstudio.settings_sync import load_shared_theme, save_shared_theme
+
+    target = tmp_path / "settings.json"
+    target.write_bytes(b'{"workspace_root": "C:/w", \xff')
+    assert load_shared_theme(target) is None
+    with pytest.raises(ValueError, match="Could not read"):
+        save_shared_theme("light", target)
+    assert target.read_bytes() == b'{"workspace_root": "C:/w", \xff'
+
+
+# -- PST-13: brief types are checked at the boundary -------------------------------
+
+
+@pytest.mark.parametrize(
+    "payload, message",
+    [
+        ([1, 2], "must be a JSON object"),
+        ({**BRIEF, "product": 123}, "'product' must be text"),
+        ({**BRIEF, "product_facts": "Waterproof"}, "'product_facts' must be a list of text"),
+        ({**BRIEF, "brand": {"banned_terms": "xyz"}}, "'banned_terms' must be a list of text"),
+        ({**BRIEF, "brand": {"channel_max_lengths": {"Social": "280"}}}, "positive whole number"),
+        ({**BRIEF, "prodcut": "typo"}, "unknown field"),
+    ],
+)
+def test_pst13_bad_brief_types_are_clean_cli_errors(tmp_path, capsys, payload, message):
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert _cli(tmp_path, "generate", str(path)) == 2
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "workspace.json").exists()
+
+
+# -- PST-14 / PST-36: guideline checks ---------------------------------------------
+
+
+def test_pst14_banned_terms_match_whole_words_in_subject_and_body():
+    from plumbstudio.generator import run_guideline_checks
+    from plumbstudio.models import BrandGuidelines
+
+    brief = Brief.from_dict({**BRIEF})
+    brief.brand = BrandGuidelines(banned_terms=["free", "ass"])
+
+    def banned(body, subject=None):
+        return next(c for c in run_guideline_checks(brief, "Email", body, subject) if c.rule == "banned_terms")
+
+    assert banned("our classic class").passed
+    assert not banned("Go", subject="FREE offer").passed
+    assert "free" in banned("Totally free.").detail
+
+
+def test_pst36_spelled_out_figures_need_the_brief():
+    from plumbstudio.generator import find_unsupported_claims
+
+    brief = Brief.from_dict({**BRIEF})
+    assert find_unsupported_claims(brief, "Beats rivals by fifty percent") == ["fifty percent"]
+    assert find_unsupported_claims(brief, "It cuts costs in half") == ["in half"]
+    assert find_unsupported_claims(brief, "Double-check the order") == []

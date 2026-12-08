@@ -8,7 +8,7 @@ from typing import List, Optional
 from . import __version__
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
-from .queue import EditorialQueue, open_workspace
+from .queue import EditorialQueue, default_workspace_path, open_workspace
 from .scheduler import LocalSchedulingAdapter
 from .brief_store import store_for_workspace
 from .exporter import write_campaign_html, write_campaign_markdown
@@ -28,8 +28,10 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--workspace",
-        default=".plumbstudio/workspace.json",
-        help="Path to workspace JSON file (default: .plumbstudio/workspace.json)",
+        help=(
+            "Path to workspace JSON file (default: ~/.plumbstudio/workspace.json, or "
+            ".plumbstudio/workspace.json in the current folder if one already exists there)"
+        ),
     )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -128,6 +130,11 @@ def main(args: Optional[List[str]] = None) -> int:
 
 
 def _dispatch(parsed: argparse.Namespace) -> int:
+    if not parsed.workspace:
+        path, notice = default_workspace_path()
+        parsed.workspace = str(path)
+        if notice:
+            print(f"plumbstudio: {notice}", file=sys.stderr)
     # Same layout as the desktop app, so both open each other's workspaces.
     queue, scheduler = open_workspace(parsed.workspace)
 

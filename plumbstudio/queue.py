@@ -14,11 +14,24 @@ from .scheduler import LocalSchedulingAdapter, schedules_path_for
 DEFAULT_WORKSPACE = ".plumbstudio/workspace.json"
 
 
+def default_workspace_path() -> Tuple[Path, Optional[str]]:
+    """The workspace used when none is given, plus a notice when it is the legacy one.
+
+    New default: ``~/.plumbstudio/workspace.json``, the same for every launch folder
+    (and the same file the Windows app already uses). A workspace that already exists
+    under the current folder, where versions up to 1.1 kept it, is still used.
+    """
+    local = Path(DEFAULT_WORKSPACE)
+    if local.is_file():
+        return local, f"Using the workspace in the current folder: {local.resolve()}"
+    return Path.home() / DEFAULT_WORKSPACE, None
+
+
 class EditorialQueue:
     """Editorial queue for managing draft items through review workflow."""
 
     def __init__(self, workspace_path: Optional[str] = None):
-        self.workspace_path = Path(workspace_path or DEFAULT_WORKSPACE)
+        self.workspace_path = Path(workspace_path) if workspace_path else default_workspace_path()[0]
         self.workspace_path.parent.mkdir(parents=True, exist_ok=True)
         self.drafts: Dict[str, DraftItem] = {}
         # Set by open_workspace(): a revision then invalidates that draft's open schedules at once.

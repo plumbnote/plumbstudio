@@ -34,7 +34,7 @@ from plumbstudio.backup import (
     snapshot_workspace_files,
 )
 from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
-from plumbstudio.queue import DEFAULT_WORKSPACE, EditorialQueue, open_workspace
+from plumbstudio.queue import EditorialQueue, default_workspace_path, open_workspace
 from plumbstudio.scheduler import LocalSchedulingAdapter, schedules_path_for
 from plumbstudio.settings_sync import default_settings_path, load_shared_theme, save_shared_theme
 from plumbstudio.templates import list_starter_templates, populate_sample_workspace
@@ -85,7 +85,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self._ui_state_path = Path(ui_state_path) if ui_state_path is not None else None
         resolved_theme = theme_mode or load_shared_theme(self._settings_path) or "dark"
         self._theme_mode = resolved_theme
-        self._workspace_path = Path(workspace_path or DEFAULT_WORKSPACE)
+        self._workspace_path = Path(workspace_path) if workspace_path else default_workspace_path()[0]
         self._queue, self._scheduler = self._load_workspace(self._workspace_path)
 
         self.setWindowTitle(f"PlumbStudio {__version__}")
@@ -330,8 +330,8 @@ class PlumbStudioMainWindow(QMainWindow):
         if persist_shared:
             try:
                 save_shared_theme(mode, self._settings_path)
-            except OSError:
-                pass
+            except (OSError, ValueError):
+                pass  # an unreadable shared file is left alone rather than overwritten
         self._update_status()
 
     def _apply_nav_icons(self) -> None:
