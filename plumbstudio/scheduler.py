@@ -292,9 +292,13 @@ class LocalSchedulingAdapter:
         write_json_atomic(target, {"schedules": [s.to_dict() for s in self.schedules.values()]})
         return target
 
+    def check_unchanged(self) -> None:
+        """Raise StaleFileError if another program changed the schedule file since it was loaded."""
+        guard_unchanged(self.workspace_path, self._stamp)
+
     def save(self) -> None:
         """Save schedules to workspace file."""
-        guard_unchanged(self.workspace_path, self._stamp)
+        self.check_unchanged()
         write_json_atomic(
             self.workspace_path,
             {"schedules": {sid: schedule.to_dict() for sid, schedule in self.schedules.items()}},

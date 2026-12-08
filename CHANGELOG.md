@@ -32,6 +32,8 @@ Prepared for the next release; not tagged or published yet.
 - `packaging/build.ps1` builds with the repo's `.venv` (or `-Python`), and the Windows installer always registers its uninstall entry, verifies a downloaded `install.ps1` against `SHA256SUMS.txt` and refuses an `http://` release base.
 
 ### Fixed
+- **Changed on disk by another program.** If the workspace or schedule file was changed by the CLI or a second window since this one opened it, PlumbStudio now refuses the save ("changed by another program") instead of overwriting it, and nothing is written, in either file. Copy any text you were typing, reload (F5, or run the CLI command again) and redo the change. Revising, requesting changes, scheduling and marking posted check both files before they change anything, so a refusal never leaves a draft and its schedule disagreeing; bulk schedule reports the refusal instead of counting it as skipped; drafts generated while the file changed are added after a reload instead of being lost.
+- Export refused to overwrite workspace data only for lower-case file names; `Workspace.JSON` and the like are now protected too.
 - `.ics` export was written with `CR CR LF` line ends on Windows and with unfolded long lines; it is now written as bytes and folded at 75 octets.
 - A backup without `workspace.json` could be "restored" and empty the workspace; it is now rejected.
 - A schedule time in the past is refused unless allowed on purpose (`schedule --allow-past`).

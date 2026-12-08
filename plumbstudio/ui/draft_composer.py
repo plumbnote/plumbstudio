@@ -35,6 +35,7 @@ from plumbstudio.exporter import write_campaign_markdown
 from plumbstudio.generator import run_guideline_checks
 from plumbstudio.hygiene import apply_hygiene_fixes, validate_copy_hygiene
 from plumbstudio.models import DraftItem, GuidelineCheck, ScheduleRecord
+from plumbstudio._io import StaleFileError
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
 from plumbstudio.scheduler import LocalSchedulingAdapter, normalize_utc
@@ -483,6 +484,7 @@ class DraftComposerWidget(QWidget):
                 if s.draft_id == did and s.revision == draft.approved_revision
             ]
             try:
+                self._queue.check_unchanged(sched)
                 if existing:
                     sched.reschedule(existing[-1].schedule_id, target_when, drafts=self._queue.drafts)
                 elif draft.status == "approved":
@@ -491,6 +493,8 @@ class DraftComposerWidget(QWidget):
                 else:
                     self.bulk_skipped += 1
                     continue
+            except StaleFileError:
+                raise  # not "skipped": another program changed the files, so say so
             except ValueError:
                 self.bulk_skipped += 1
                 continue

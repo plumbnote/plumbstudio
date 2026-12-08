@@ -78,6 +78,7 @@ class EditorialQueue:
         draft = self.drafts.get(draft_id)
         if not draft:
             raise ValueError(f"Draft {draft_id} not found")
+        self.check_unchanged()
 
         new_version = len(draft.revisions) + 1
 
@@ -136,6 +137,7 @@ class EditorialQueue:
         if not draft:
             raise ValueError(f"Draft {draft_id} not found")
 
+        self.check_unchanged()
         latest_revision = draft.latest_revision
         revision_num = latest_revision.version if latest_revision else 0
 
@@ -216,6 +218,17 @@ class EditorialQueue:
             lineterm="",
         )
         return "\n".join(diff_lines)
+
+    def check_unchanged(self, scheduler: Optional[LocalSchedulingAdapter] = None) -> None:
+        """Raise StaleFileError if the workspace file or its schedule file changed on disk.
+
+        Call before changing both files, so a stale copy is refused before anything is written
+        and the two files never disagree.
+        """
+        guard_unchanged(self.workspace_path, self._stamp)
+        scheduler = scheduler or self.scheduler
+        if scheduler is not None:
+            scheduler.check_unchanged()
 
     def save(self) -> None:
         """Save queue to workspace file."""

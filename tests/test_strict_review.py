@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 
 import pytest
@@ -382,3 +383,94 @@ def test_pst17_a_save_never_overwrites_changes_made_by_another_program(tmp_path)
     scheduler.load()
     queue.save()  # after a reload the save goes through
     assert queue.drafts[draft_id].latest_revision.body == "Edited in another window"
+
+
+# -- review of the fixes: a stale file is refused before anything is written --------
+
+
+def _other_program_edits(tmp_path, name):
+    """Simulate a second program saving ``name`` (workspace.json or schedules.json)."""
+    path = tmp_path / name
+    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+
+def test_f2_revise_with_a_stale_schedule_file_changes_nothing_and_retries_once(tmp_path):
+    from plumbstudio._io import StaleFileError
+
+    queue, scheduler, draft, record = _scheduled(tmp_path)
+    schedule_file = scheduler.workspace_path
+    _other_program_edits(tmp_path, schedule_file.name)
+    before = (tmp_path / "workspace.json").read_bytes()
+    with pytest.raises(StaleFileError, match="changed by another program"):
+        queue.revise(draft.draft_id, UNAPPROVED, "editor")
+    assert len(draft.revisions) == 1 and draft.status == "scheduled"
+    assert (tmp_path / "workspace.json").read_bytes() == before
+    queue.load()
+    scheduler.load()
+    queue.revise(draft.draft_id, UNAPPROVED, "editor")  # the retry
+    assert len(queue.drafts[draft.draft_id].revisions) == 2
+    assert scheduler.schedules[record.schedule_id].status == "failed"
+
+
+def test_f3_mark_posted_with_a_stale_workspace_leaves_both_files_alone(tmp_path):
+    from plumbstudio._io import StaleFileError
+    from plumbstudio.cli import cmd_deliver
+
+    queue, scheduler, draft, record = _scheduled(tmp_path)
+    _other_program_edits(tmp_path, "workspace.json")
+    before = scheduler.workspace_path.read_bytes()
+    args = argparse.Namespace(schedule_id=record.schedule_id, all_due=False, as_of=None)
+    with pytest.raises(StaleFileError):
+        cmd_deliver(args, queue, scheduler)
+    # Not recorded as posted in the schedule file, so it cannot disagree with the draft.
+    assert scheduler.workspace_path.read_bytes() == before
+    assert record.status == "scheduled" and draft.status == "scheduled"
+
+
+def test_f3_schedule_with_a_stale_workspace_writes_no_schedule(tmp_path):
+    from plumbstudio._io import StaleFileError
+    from plumbstudio.cli import cmd_schedule
+
+    queue, scheduler = open_workspace(str(tmp_path / "workspace.json"))
+    draft = generate_drafts(Brief.from_dict(dict(BRIEF)), ["Email"])[0]
+    queue.enqueue([draft])
+    queue.approve(draft.draft_id, "lead")
+    _other_program_edits(tmp_path, "workspace.json")
+    args = argparse.Namespace(draft_id=draft.draft_id, at=FUTURE, allow_past=False)
+    with pytest.raises(StaleFileError):
+        cmd_schedule(args, queue, scheduler)
+    assert not scheduler.workspace_path.exists() and draft.status == "approved"
+
+
+def test_f4_generated_drafts_survive_a_workspace_changed_meanwhile(window):
+    queue = window.queue
+    old = generate_drafts(Brief.from_dict(dict(BRIEF)), ["Email"])[0]
+    queue.enqueue([old])
+    other_queue, _ = open_workspace(str(queue.workspace_path))
+    other_queue.approve(old.draft_id, "other-window")  # another program saves first
+    new = generate_drafts(Brief.from_dict(dict(BRIEF)), ["Social"])[0]
+    window.brief_view._finish({"brief": Brief.from_dict(dict(BRIEF)), "queue": queue, "ai": False, "drafts": [new]})
+    on_disk = open_workspace(str(queue.workspace_path))[0].drafts
+    assert new.draft_id in on_disk and on_disk[old.draft_id].status == "approved"
+
+
+def test_f8_bulk_schedule_reports_a_stale_file_instead_of_skipping(window):
+    from plumbstudio._io import StaleFileError
+
+    queue, scheduler = window.queue, window.scheduler
+    draft = generate_drafts(Brief.from_dict(dict(BRIEF)), ["Email"])[0]
+    queue.enqueue([draft])
+    queue.approve(draft.draft_id, "lead")
+    _other_program_edits(queue.workspace_path.parent, "workspace.json")
+    with pytest.raises(StaleFileError):
+        window.draft_view.bulk_reschedule([draft.draft_id], when="2099-03-01T09:00:00Z")
+    assert window.draft_view.bulk_skipped == 0 and not scheduler.list_schedules()
+
+
+@pytest.mark.parametrize("name", ["Workspace.JSON", "SCHEDULES.json", "Campaign.Schedules.JSON"])
+def test_f9_data_file_names_are_matched_without_regard_to_case(tmp_path, name):
+    from plumbstudio._io import refuse_data_file
+
+    (tmp_path / "workspace.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="Refusing to export"):
+        refuse_data_file(tmp_path / name)

@@ -294,6 +294,7 @@ def cmd_schedule(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: L
         print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
         return 1
 
+    queue.check_unchanged(scheduler)
     schedule = scheduler.schedule(draft, parsed.at, allow_past=parsed.allow_past)
     queue.save()
     print(f"Scheduled draft {draft.draft_id} as {schedule.schedule_id}")
@@ -303,11 +304,10 @@ def cmd_schedule(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: L
 
 
 def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: LocalSchedulingAdapter) -> int:
+    queue.check_unchanged(scheduler)
     if parsed.schedule_id:
-        try:
-            scheduler.mark_delivered(parsed.schedule_id, drafts=queue.drafts)
-        finally:
-            queue.save()
+        scheduler.mark_delivered(parsed.schedule_id, drafts=queue.drafts)
+        queue.save()
         print(f"Marked schedule {parsed.schedule_id} as posted (recorded only; nothing was sent)")
     elif parsed.all_due:
         delivered = scheduler.deliver_due(parsed.as_of, drafts=queue.drafts)

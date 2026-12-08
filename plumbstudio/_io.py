@@ -33,6 +33,10 @@ def write_json_atomic(path: Path, payload: Any) -> None:
         tmp.unlink(missing_ok=True)
 
 
+class StaleFileError(ValueError):
+    """A workspace file was changed by another program since we read it; nothing was written."""
+
+
 def read_json(path: Path) -> Any:
     """Read a workspace JSON file; a damaged file raises an actionable ValueError."""
     try:
@@ -53,7 +57,8 @@ DATA_FILE_NAMES = frozenset(
 def refuse_data_file(path: str | Path) -> Path:
     """Return ``path`` as a Path, or raise ValueError if writing there would destroy workspace data."""
     target = Path(path)
-    data_name = target.name in DATA_FILE_NAMES or target.name.endswith(".schedules.json")
+    name = target.name.lower()  # Windows and macOS folders ignore case
+    data_name = name in DATA_FILE_NAMES or name.endswith(".schedules.json")
     # A data-file name is fine in some other folder, not over a file or beside a workspace.
     live = data_name and (target.exists() or (target.parent / "workspace.json").exists())
     if not live and target.suffix.lower() == ".json" and target.is_file():
@@ -85,7 +90,7 @@ def file_stamp(path: Path):
 def guard_unchanged(path: Path, stamp) -> None:
     """Refuse to save over a file another program (the CLI, a second window) changed since we read it."""
     if file_stamp(path) != stamp:
-        raise ValueError(
+        raise StaleFileError(
             f"{path.name} was changed by another program since PlumbStudio opened it. "
             "Reload it (F5, or plumbstudio CLI: just run the command again) and redo this change, so neither copy is lost."
         )

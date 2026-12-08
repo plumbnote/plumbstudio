@@ -323,6 +323,7 @@ class ScheduleBoardWidget(QWidget):
         draft = self._queue.get_draft(draft_id)
         if not draft:
             raise ValueError(f"Draft {draft_id} not found")
+        self._queue.check_unchanged(self._scheduler)
         record = self._scheduler.schedule(draft, when)
         self._queue.save()
         self.refresh()
@@ -343,6 +344,7 @@ class ScheduleBoardWidget(QWidget):
 
     def _run_due(self) -> None:
         try:
+            self._queue.check_unchanged(self._scheduler)
             # The core fails stale schedules first and never posts them.
             blocked = self._scheduler.cancel_stale(self._queue.drafts)
             delivered = self._scheduler.deliver_due(drafts=self._queue.drafts)
@@ -366,6 +368,7 @@ class ScheduleBoardWidget(QWidget):
             self.status_message.emit("Select a scheduled item to mark as posted.")
             return
         try:
+            self._queue.check_unchanged(self._scheduler)
             record = self._scheduler.mark_delivered(record.schedule_id, drafts=self._queue.drafts)
             self._queue.save()
         except (OSError, ValueError) as exc:

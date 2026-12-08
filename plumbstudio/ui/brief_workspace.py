@@ -33,6 +33,7 @@ from plumbstudio import providers
 from plumbstudio.generator import DEFAULT_CHANNELS, generate_drafts
 from plumbstudio.models import BrandGuidelines, Brief, DraftItem
 from plumbstudio.presets import BrandPreset, PresetManager
+from plumbstudio._io import StaleFileError
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.templates import get_starter_template, list_starter_templates
 from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
@@ -672,9 +673,15 @@ class BriefWorkspaceWidget(QWidget):
                 "Brief could not be saved: later revisions get basic checks only."
             )
         try:
-            queue.enqueue(drafts)
-        except OSError as exc:
-            QMessageBox.warning(self, "Save failed", str(exc))
+            try:
+                queue.enqueue(drafts)
+            except StaleFileError:
+                # Another program saved the workspace meanwhile: take its changes, then add ours.
+                queue.load()
+                queue.enqueue(drafts)
+                notices.append("The workspace changed on disk while drafts were generating; its changes were kept.")
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Save failed", f"{exc}\n\nThe generated drafts were not saved.")
             return
         self.last_notice = " ".join(notices)
         self.drafts_generated.emit(len(drafts))
