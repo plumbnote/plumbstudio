@@ -13,7 +13,7 @@
 - Network requests are only made when the user enables AI generation with a configured provider and confirms the consent dialog, which names the host and the brief fields that will be sent; otherwise PlumbStudio runs offline using local templates. Provider URLs must be HTTPS (or HTTP on localhost) and cross-host redirects are refused.
 - PlumbStudio has no publishing integration: scheduling records a plan locally and nothing is posted to any channel.
 - Exports treat workspace content as untrusted: CSV cells that a spreadsheet would run as a formula are quoted, iCalendar text is escaped and stripped of control characters, Markdown export quotes draft copy and escapes table and HTML characters, and HTML export escapes everything.
-- Backup restore only reads an allowlist of file names from the archive, verifies SHA-256 checksums and a size cap first, never extracts paths from the archive, and rolls back if the restored workspace does not load.
+- Backup restore only reads an allowlist of file names from the archive, verifies SHA-256 checksums and a size cap first, never extracts paths from the archive, rejects an archive without `workspace.json`, saves the files it is about to replace as `plumbstudio-before-restore-*.zip`, and rolls back if the restored workspace does not load.
 
 ## Reporting a Vulnerability
 

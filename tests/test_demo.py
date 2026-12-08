@@ -18,7 +18,7 @@ def test_demo_runs_the_whole_campaign_and_is_repeatable():
         "== 1. Product brief ==",
         "--- Email [Awaiting review] ---",
         "--- Blog [Awaiting review] ---",
-        "[FAIL] unsupported_claims: Not in the brief: 10,000, trusted by",
+        "[FAIL] unsupported_claims: Not in the brief: 10,000 crews, trusted by",
         "[PASS] unsupported_claims",
         "Diff v1 -> v3:",
         "Blog: approved v1 by Demo reviewer",

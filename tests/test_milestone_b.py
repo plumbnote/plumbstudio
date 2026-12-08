@@ -62,7 +62,7 @@ def test_campaign_markdown_and_html_export(tmp_path):
     queue.approve(drafts[0].draft_id, reviewer="editor")
 
     scheduler = LocalSchedulingAdapter(str(tmp_path / "schedules.json"))
-    rec = scheduler.schedule(drafts[0], "2026-12-01T10:00:00Z")
+    rec = scheduler.schedule(drafts[0], "2099-12-01T10:00:00Z")
     scheduler.mark_delivered(rec.schedule_id, receipt="ok-1")
 
     md = export_campaign_markdown(queue.list_drafts(), schedules=scheduler.list_schedules())

@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Prepared for the next release; not tagged or published yet.
 
 ### Added
-- **Grounding check** (`unsupported_claims`) on every revision: numbers, certifications, awards, guarantees and attributed quotes that the brief does not contain are flagged, whether the copy came from a template, an AI provider or a person.
+- **Grounding check** (`unsupported_claims`) on every revision: figures (number plus unit), a fixed list of claim phrases and quoted passages that the brief does not contain are flagged, whether the copy came from a template, an AI provider or a person. It is lexical and does not catch paraphrased claims.
+- **Approval gate**: a revision with a failed check cannot be approved from the CLI, the API or the app without an explicit override (`approve --force`, "Approve anyway"), and the override is written into the approval note.
+- Restore keeps a `plumbstudio-before-restore-*.zip` copy of the files it replaces and asks before replacing a workspace that has drafts.
 - **Consent before AI**: the app names the provider host and the brief fields it will send, and waits for a yes, before the first request to a provider in a session.
 - `plumbstudio export <file>` for `.md`, `.html`, `.ics`, `.csv` and `.json`.
 - `plumbstudio mark-posted` (the old `deliver` name still works).
@@ -26,6 +28,11 @@ Prepared for the next release; not tagged or published yet.
 - Links, badges and installers point at `github.com/plumbnote/plumbstudio`.
 
 ### Fixed
+- `.ics` export was written with `CR CR LF` line ends on Windows and with unfolded long lines; it is now written as bytes and folded at 75 octets.
+- A backup without `workspace.json` could be "restored" and empty the workspace; it is now rejected.
+- A schedule time in the past is refused unless allowed on purpose (`schedule --allow-past`).
+- A damaged `presets.json` is copied to `presets.json.damaged` and reported instead of being silently replaced.
+- Saves retry a briefly locked file instead of falling back to a non-atomic write.
 - An invalid `--at` time was accepted and later crashed `deliver`; times are now validated and stored as UTC.
 - A damaged workspace or schedule file produced a traceback in the CLI; it now prints an actionable error and exits 2. Damaged presets no longer stop the app from opening.
 - With a custom `--workspace` name the CLI wrote schedules into the workspace file itself.
@@ -34,7 +41,7 @@ Prepared for the next release; not tagged or published yet.
 - Workspace, schedule, preset and checklist files are written atomically.
 
 ### Security
-- CSV export neutralises formula cells; iCalendar export escapes CR/LF and control characters; Markdown export contains user text (quoted copy, escaped pipes, backticks and `<`).
+- CSV export neutralises formula cells (also behind leading whitespace); iCalendar export escapes CR/LF and control characters; Markdown export contains user text (quoted copy, escaped pipes, backticks and `<`).
 
 ## [1.1.0] - 2026-11-30
 

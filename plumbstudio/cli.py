@@ -74,11 +74,15 @@ def create_parser() -> argparse.ArgumentParser:
     approve_parser.add_argument("draft_id", help="Draft ID")
     approve_parser.add_argument("--reviewer", required=True, help="Reviewer name")
     approve_parser.add_argument("--note", default="", help="Approval note")
+    approve_parser.add_argument(
+        "--force", action="store_true", help="Approve even if a check fails (recorded in the approval note)"
+    )
 
     # schedule command
     sched_parser = subparsers.add_parser("schedule", help="Schedule an approved draft")
     sched_parser.add_argument("draft_id", help="Draft ID to schedule")
     sched_parser.add_argument("--at", required=True, help="ISO-8601 datetime to schedule for")
+    sched_parser.add_argument("--allow-past", action="store_true", help="Accept a time that has already passed")
 
     # mark-posted command ("deliver" is the pre-1.2 name, kept so scripts keep working)
     deliver_parser = subparsers.add_parser(
@@ -277,7 +281,7 @@ def cmd_request_changes(parsed: argparse.Namespace, queue: EditorialQueue) -> in
 
 
 def cmd_approve(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
-    draft = queue.approve(parsed.draft_id, parsed.reviewer, parsed.note)
+    draft = queue.approve(parsed.draft_id, parsed.reviewer, parsed.note, allow_failed=parsed.force)
     print(f"Approved draft {draft.draft_id} (revision {draft.approved_revision})")
     print(f"Status: {draft.status}")
     return 0
@@ -289,7 +293,7 @@ def cmd_schedule(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: L
         print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
         return 1
 
-    schedule = scheduler.schedule(draft, parsed.at)
+    schedule = scheduler.schedule(draft, parsed.at, allow_past=parsed.allow_past)
     queue.save()
     print(f"Scheduled draft {draft.draft_id} as {schedule.schedule_id}")
     print(f"Scheduled for: {schedule.scheduled_for}")

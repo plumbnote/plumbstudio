@@ -29,6 +29,7 @@ from plumbstudio import __version__
 from plumbstudio.backup import (
     export_workspace_backup,
     restore_workspace_backup,
+    safety_backup_path,
     rollback_workspace_files,
     snapshot_workspace_files,
 )
@@ -305,6 +306,8 @@ class PlumbStudioMainWindow(QMainWindow):
         # here would write that data over the newly opened one.
         self.undo_stack.clear()
         self._update_status()
+        if self.brief_view.preset_warning:
+            self._show_message(self.brief_view.preset_warning)
 
     def import_brief_on_launch(self, brief_path: str | Path) -> None:
         """Import a brief JSON file into BriefWorkspaceWidget and focus Brief & Brand."""
@@ -599,8 +602,20 @@ class PlumbStudioMainWindow(QMainWindow):
         if not self.draft_view.confirm_discard():
             return None
         folder, file_map = self._workspace_path.parent, self._backup_file_map()
+        safety = safety_backup_path(folder)
+        has_work = bool(self.queue.list_drafts() or self.scheduler.list_schedules())
+        if has_work and QMessageBox.question(
+            self,
+            "Replace current workspace?",
+            f"Restoring replaces the {len(self.queue.list_drafts())} draft(s) and the schedule in this "
+            f"workspace with the contents of {Path(zip_path).name}.\n\n"
+            f"The current files are saved first as {safety.name}.\n\nContinue?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return None
         snapshot = snapshot_workspace_files(folder, file_map)
-        restored = restore_workspace_backup(zip_path, folder, file_map=file_map)
+        restored = restore_workspace_backup(zip_path, folder, file_map=file_map, safety_backup=safety)
         try:
             self.set_workspace_path(self._workspace_path)
         except Exception as exc:
@@ -608,7 +623,8 @@ class PlumbStudioMainWindow(QMainWindow):
             rollback_workspace_files(snapshot)
             self.set_workspace_path(self._workspace_path)
             raise ValueError(f"The backup doesn't contain a usable workspace: {exc}") from exc
-        self._show_message(f"Restored {len(restored)} file(s) from {Path(zip_path).name}.")
+        kept = f" Previous files kept in {safety.name}." if safety.exists() else ""
+        self._show_message(f"Restored {len(restored)} file(s) from {Path(zip_path).name}.{kept}")
         return restored
 
     def _backup_workspace_dialog(self) -> None:

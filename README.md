@@ -57,7 +57,7 @@ plumbstudio-gui
 ## Why PlumbStudio
 
 - **Review is part of the tool.** Every draft has revisions, diffs, guideline checks and an explicit approve / request-changes step before it can be scheduled.
-- **Copy stays grounded in your brief.** The offline templates only arrange your own words. Every revision, whoever wrote it, is checked for numbers, certifications, awards, guarantees and quoted testimonials that the brief does not contain.
+- **Copy stays grounded in your brief.** The offline templates only arrange your own words. Every revision, whoever wrote it, gets a word-level check: figures (a number with its unit, so "20 users" in the brief does not cover "20% faster"), a fixed list of claim phrases (certifications, awards, rankings, guarantees, "trusted by", named analysts and press) and quoted passages are flagged unless the brief contains them. It is a safety net for a reviewer, not a fact-checker: it cannot spot a claim that is paraphrased or uses none of those words. A draft with a failed check cannot be approved unless the reviewer overrides it on purpose, and the override is recorded in the approval note.
 - **Local first.** Briefs, drafts and schedules are plain JSON files in your workspace folder. No account, no server, no telemetry.
 - **AI is optional and asks first.** Bring your own OpenAI, Anthropic, Gemini, OpenRouter, Groq, Z.ai, Ollama or Kilo key through PlumbCenter, or stay offline with the built-in templates. Before a brief is sent, the app shows which fields go to which host and waits for your yes. Keys stay in your OS keyring and are never shown or logged.
 
@@ -89,7 +89,7 @@ It loads [demo/brief.json](demo/brief.json), generates Email, Social, LinkedIn a
 ```text
 == 3. Review: an invented claim is caught, then fixed ==
    v2 by Demo editor adds 'trusted by 10,000 crews' (not in the brief):
-   [FAIL] unsupported_claims: Not in the brief: 10,000, trusted by. Add the fact to the brief or remove it from the copy
+   [FAIL] unsupported_claims: Not in the brief: 10,000 crews, trusted by. Add the fact to the brief or remove it from the copy
    v3 removes it:
    [PASS] unsupported_claims: No figures or claims beyond the brief
 ...
@@ -116,7 +116,8 @@ plumbstudio inspect <draft_id>
 plumbstudio revise <draft_id> --body "New copy" --author "copywriter" [--subject "..."] [--note "..."]
 plumbstudio request-changes <draft_id> --reviewer "reviewer" --note "Please fix..."
 plumbstudio approve <draft_id> --reviewer "reviewer" [--note "LGTM"]
-plumbstudio schedule <draft_id> --at "2026-12-01T10:00:00Z"
+plumbstudio approve <draft_id> --reviewer "Ada"    # refuses a failed check; --force overrides and records it
+plumbstudio schedule <draft_id> --at "2027-06-01T10:00:00Z"   # a past time needs --allow-past
 plumbstudio mark-posted [<schedule_id>] [--all-due] [--as-of "2026-12-01T12:00:00Z"]
 plumbstudio schedules [--status scheduled|delivered|failed] [--channel Email|Social|...]
 plumbstudio export campaign.md        # or .html, .ics, .csv, .json

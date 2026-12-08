@@ -128,8 +128,11 @@ def _approved_board(queue, schedules, minutes=-5):
     queue.approve(draft_id, "reviewer")
     scheduler = LocalSchedulingAdapter(str(schedules))
     board = ScheduleBoardWidget(queue, scheduler)
-    when = datetime.now(timezone.utc) + timedelta(minutes=minutes)
-    schedule_id = board.schedule_draft_id(draft_id, when.isoformat())
+    now = datetime.now(timezone.utc)
+    schedule_id = board.schedule_draft_id(draft_id, (now + timedelta(hours=1)).isoformat())
+    # Already-due items need the explicit opt-in; the board itself refuses past times.
+    scheduler.reschedule(schedule_id, (now + timedelta(minutes=minutes)).isoformat(), allow_past=True)
+    board.refresh()
     return board, scheduler, draft_id, schedule_id
 
 

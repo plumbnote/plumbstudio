@@ -291,7 +291,13 @@ class BriefWorkspaceWidget(QWidget):
         if idx >= 0:
             self.preset_combo.setCurrentIndex(idx)
         self.preset_combo.blockSignals(False)
+        self.preset_combo.setToolTip(self.preset_warning)
         return len(presets)
+
+    @property
+    def preset_warning(self) -> str:
+        """Non-empty when presets.json was damaged and the built-ins are shown instead."""
+        return self._preset_manager.load_warning
 
     def apply_preset(self, preset_id: Optional[str] = None) -> bool:
         """Apply a reusable brand voice & channel preset with Undo/Redo support."""

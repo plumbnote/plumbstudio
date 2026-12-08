@@ -964,7 +964,8 @@ class DraftComposerWidget(QWidget):
             if answer != QMessageBox.Yes:
                 return
         try:
-            self._queue.approve(draft.draft_id, self._name("reviewer"))
+            # The reviewer just answered "Approve anyway"; the queue records the override.
+            self._queue.approve(draft.draft_id, self._name("reviewer"), allow_failed=bool(failed))
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Approve failed", str(exc))
             return

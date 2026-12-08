@@ -63,8 +63,8 @@ def test_schedule_rejects_an_invalid_time_and_normalises_a_valid_one(tmp_path):
         scheduler.schedule(draft, "garbage")
     assert scheduler.list_schedules() == []
     assert draft.status == "approved"
-    record = scheduler.schedule(draft, "2026-12-01T12:00:00+02:00")
-    assert record.scheduled_for == "2026-12-01T10:00:00Z"
+    record = scheduler.schedule(draft, "2099-12-01T12:00:00+02:00")
+    assert record.scheduled_for == "2099-12-01T10:00:00Z"
 
 
 def test_due_run_skips_unreadable_times_and_never_claims_sending(tmp_path):
@@ -124,7 +124,7 @@ def test_cli_custom_workspace_name_keeps_schedules_in_their_own_file(tmp_path, c
     assert cli_main([*args, "generate", _brief_file(tmp_path), "--channels", "Email"]) == 0
     draft_id = next(iter(EditorialQueue(str(workspace)).drafts))
     assert cli_main([*args, "approve", draft_id, "--reviewer", "lead"]) == 0
-    assert cli_main([*args, "schedule", draft_id, "--at", "2026-12-01T10:00:00Z"]) == 0
+    assert cli_main([*args, "schedule", draft_id, "--at", "2099-12-01T10:00:00Z"]) == 0
     capsys.readouterr()
     assert "drafts" in json.loads(workspace.read_text(encoding="utf-8"))
     assert (tmp_path / "campaign.schedules.json").is_file()
@@ -158,10 +158,10 @@ def test_unsupported_claims_are_found_and_supported_ones_are_not():
     found = find_unsupported_claims(
         brief,
         'Now 50% faster and ISO 9001 certified. Rated #1. "Best notebook I ever owned" - Maria. '
-        "Holds 48 grid pages. Follow 3 steps.",
+        "Holds 48 grid pages.\n1. Open it",
     )
-    assert {"50%", "ISO 9001", "certified", "#1", "attributed quote"} <= set(found)
-    assert "48" not in found and "3" not in found
+    assert {"50%", "ISO 9001", "certified", "#1", "quoted text"} <= set(found)
+    assert not any(item.startswith(("48", "1")) for item in found)
     certified = Brief.from_dict({**BRIEF, "product_facts": ["ISO 9001 certified plant"]})
     assert find_unsupported_claims(certified, "Made in an ISO 9001 certified plant.") == []
 
@@ -211,7 +211,7 @@ def test_csv_export_neutralises_formula_cells(tmp_path):
         "s1": ScheduleRecord(
             schedule_id="s1",
             channel='=HYPERLINK("http://evil.example","Email")',
-            scheduled_for="2026-12-01T10:00:00Z",
+            scheduled_for="2099-12-01T10:00:00Z",
             error="@SUM(1+1)",
             receipt="-2+3",
         )
@@ -230,7 +230,7 @@ def test_ics_export_cannot_be_broken_out_of_by_field_content():
                 schedule_id="s1\r\nATTENDEE:mailto:evil@example.com",
                 draft_id="d1",
                 channel="Email\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Injected",
-                scheduled_for="2026-12-01T10:00:00Z",
+                scheduled_for="2099-12-01T10:00:00Z",
             ),
             ScheduleRecord(schedule_id="s2", scheduled_for="not a date"),
         ]
@@ -239,7 +239,7 @@ def test_ics_export_cannot_be_broken_out_of_by_field_content():
     assert lines.count("BEGIN:VEVENT") == 1 and lines.count("END:VEVENT") == 1
     assert not any(line.startswith(("ATTENDEE", "SUMMARY:Injected")) for line in lines)
     assert all("\r" not in line and "\n" not in line for line in lines)
-    assert "does not post" in ics
+    assert "does not post" in ics.replace("\r\n ", "")  # unfold (RFC 5545 3.1)
 
 
 def test_markdown_export_contains_user_text(tmp_path):
@@ -287,7 +287,7 @@ def test_backup_round_trip_restores_drafts_schedules_and_briefs(tmp_path):
     queue = EditorialQueue(str(src / "workspace.json"))
     draft_id = next(iter(queue.drafts))
     assert cli_main([*args, "approve", draft_id, "--reviewer", "lead"]) == 0
-    assert cli_main([*args, "schedule", draft_id, "--at", "2026-12-01T10:00:00Z"]) == 0
+    assert cli_main([*args, "schedule", draft_id, "--at", "2099-12-01T10:00:00Z"]) == 0
     export_workspace_backup(src, tmp_path / "b.zip")
 
     dst = tmp_path / "dst" / ".plumbstudio"
@@ -351,7 +351,9 @@ def window(tmp_path, monkeypatch):
     asked = []
     answers = {"question": QMessageBox.No}
     monkeypatch.setattr(
-        QMessageBox, "question", lambda _p, title, text, *a, **k: asked.append((title, text)) or answers["question"]
+        QMessageBox,
+        "question",
+        lambda _p, title, text, *a, **k: asked.append((title, text)) or answers.get(title, answers["question"]),
     )
     monkeypatch.setattr(QMessageBox, "information", lambda _p, title, text, *a, **k: asked.append((title, text)))
     monkeypatch.setattr(QMessageBox, "warning", lambda _p, title, text, *a, **k: asked.append((title, text)))
@@ -482,6 +484,7 @@ def test_investor_journey_through_the_real_widgets(window, tmp_path):
     drafts.select_draft(social.draft_id)
     drafts.body_input.setPlainText("scribble")  # unsaved edit; restore must ask before discarding
     window.answers["question"] = QMessageBox.Discard
+    window.answers["Replace current workspace?"] = QMessageBox.Yes
     assert window.restore_workspace_from(tmp_path / "backup.zip")
     assert window.queue.get_draft(social.draft_id).status == "scheduled"
     QApplication.processEvents()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,12 +13,22 @@ def write_json_atomic(path: Path, payload: Any) -> None:
     """Write JSON next to ``path`` and swap it in, so a crash never truncates it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     try:
-        os.replace(tmp, path)
-    except PermissionError:
-        # Windows: a watcher or AV scanner can briefly hold the target open.
-        path.write_text(tmp.read_text(encoding="utf-8"), encoding="utf-8")
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                # Windows: a watcher or AV scanner can briefly hold the target open.
+                # Retry; never fall back to a plain write, which could truncate the file.
+                if attempt == 4:
+                    raise
+                time.sleep(0.1 * (attempt + 1))
+    finally:
         tmp.unlink(missing_ok=True)
 
 

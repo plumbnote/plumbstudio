@@ -99,17 +99,27 @@ class PresetManager:
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         self.presets_path = self.workspace_dir / "presets.json"
         self.presets: Dict[str, BrandPreset] = {}
+        self.load_warning = ""  # set when presets.json was damaged; the UI shows it
         self.load()
 
     def load(self) -> None:
+        self.load_warning = ""
         if not self.presets_path.exists():
             self.presets = {p.preset_id: p for p in builtin_presets()}
             return
         try:
             data = json.loads(self.presets_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            # Damaged presets must not stop the app from opening: use the built-ins.
+            # Damaged presets must not stop the app from opening: use the built-ins,
+            # but keep the damaged file, because the next save overwrites presets.json.
             self.presets = {p.preset_id: p for p in builtin_presets()}
+            damaged = self.presets_path.with_name(self.presets_path.name + ".damaged")
+            try:
+                damaged.write_bytes(self.presets_path.read_bytes())
+                kept = f" A copy was kept as {damaged.name}."
+            except OSError:
+                kept = ""
+            self.load_warning = f"{self.presets_path.name} is damaged; using the built-in presets.{kept}"
             return
         raw_list = data.get("presets", []) if isinstance(data, dict) else data
         if not isinstance(raw_list, list):

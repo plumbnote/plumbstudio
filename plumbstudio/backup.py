@@ -108,6 +108,10 @@ def validate_backup_archive(zip_path: str | Path) -> Dict[str, Any]:
         if not isinstance(files_map, dict):
             raise ValueError("Backup manifest 'files' field must be an object")
 
+        if "workspace.json" not in files_map:
+            # Restoring removes files the backup lacks, so this archive would empty the workspace.
+            raise ValueError("Backup does not contain workspace.json, so there is nothing to restore")
+
         for fname, expected_hash in files_map.items():
             if fname not in BACKUP_ALLOWED_FILES:
                 raise ValueError(f"Disallowed file in backup manifest: {fname}")
@@ -151,20 +155,33 @@ def rollback_workspace_files(snapshot: Mapping[Path, Optional[bytes]]) -> None:
             path.write_bytes(data)
 
 
+def safety_backup_path(target_workspace_dir: str | Path) -> Path:
+    """Where restore keeps the copy of the files it is about to replace."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    return Path(target_workspace_dir) / f"plumbstudio-before-restore-{stamp}.zip"
+
+
 def restore_workspace_backup(
     zip_path: str | Path,
     target_workspace_dir: str | Path,
     file_map: Optional[Mapping[str, str | Path]] = None,
+    safety_backup: Optional[str | Path] = None,
 ) -> List[str]:
     """Validate and restore workspace JSON files from a .zip backup archive.
 
     The workspace ends up exactly as it was at backup time: files the backup
-    doesn't contain are removed. Every file is staged first; if anything fails
-    the previous files are put back, so a failed restore changes nothing.
+    doesn't contain are removed. The files being replaced are first saved to
+    ``safety_backup`` (default: ``safety_backup_path``). Every file is staged
+    first; if anything fails the previous files are put back, so a failed
+    restore changes nothing.
     """
     manifest = validate_backup_archive(zip_path)
     dest_paths = _resolve_paths(Path(target_workspace_dir), file_map)
     snapshot = snapshot_workspace_files(target_workspace_dir, file_map)
+    if any(data is not None for data in snapshot.values()):
+        export_workspace_backup(
+            target_workspace_dir, safety_backup or safety_backup_path(target_workspace_dir), file_map
+        )
 
     staged: List[tuple[Path, Path]] = []
     restored: List[str] = []

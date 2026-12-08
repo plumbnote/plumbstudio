@@ -27,6 +27,15 @@ from plumbstudio.search import search_workspace
 from plumbstudio.templates import list_starter_templates
 
 
+@pytest.fixture(autouse=True)
+def confirm_replace(monkeypatch):
+    """Restore asks "Replace current workspace?"; a modal blocks forever offscreen, so answer Yes."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Yes))
+
+
 def test_workspace_backup_restore_and_manifest_validation(tmp_path):
     src_dir = tmp_path / "src_ws"
     queue = EditorialQueue(str(src_dir / "workspace.json"))

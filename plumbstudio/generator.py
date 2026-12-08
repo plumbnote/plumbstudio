@@ -140,60 +140,116 @@ def _generate_channel_copy(brief: Brief, channel: str) -> Tuple[str, Optional[st
     return body, subject
 
 
-_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*(\s?%|x\b|×)?")
+# Typographic quotes and dashes are folded to plain ones on both the copy and the
+# brief, so "SOC2" / "SOC 2", "money-back" / "money back" and curly quotes compare equal.
+_QUOTE_CHARS = str.maketrans({"“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "‘": "'", "’": "'", "‚": "'",
+                              "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-"})
+_DASH_RE = re.compile(r"-+")
 # Claims a reviewer must be able to trace to the brief. Kept deliberately short:
 # each pattern is a kind of statement that is false unless someone supplied it.
 _CLAIM_RE = re.compile(
-    r"\b(?:certified|certification|accredited|compliant|compliance|iso\s?\d+|soc\s?[12]|hipaa|gdpr|"
-    r"fda|patented|patent[- ]pending|"
-    r"award[- ]winning|awards?|best[- ]selling|number one|top[- ]rated|market[- ]leading|"
-    r"world'?s (?:first|best|leading)|"
-    r"guaranteed?|risk[- ]free|money[- ]back|clinically|scientifically|proven|"
-    r"doctor[- ]recommended|"
-    r"trusted by|loved by|customers (?:say|love)|testimonials?|five[- ]star|rated)\b"
-    r"|#\s?1\b",
+    r"\b(?:certified|certifications?|accredited|compliant|compliance|iso[\s-]?\d+|soc[\s-]?[123]|hipaa|gdpr|fda|"
+    r"patented|patent[\s-]?pending|"
+    r"award[\s-]?winning|awards?|best[\s-]?selling|top[\s-]?rated|market[\s-]?leading|"
+    r"(?:market|industry|category|world|global)[\s-]?leader|"
+    r"world'?s (?:first|best|leading|fastest|only)|number[\s-]?(?:one|1)|no\.?[\s-]?1|"
+    r"guaranteed?|risk[\s-]?free|money[\s-]?back|clinically|scientifically|proven|doctor[\s-]?recommended|"
+    r"trusted by|loved by|used by|recommended by|endorsed by|featured (?:in|on|by)|as seen (?:in|on)|"
+    r"gartner|forrester|forbes|"
+    r"customers (?:say|love)|testimonials?|(?:five|5)[\s-]?stars?|rated|"
+    r"twice as|(?:two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million)[\s-]?(?:times|fold|percent)|"
+    r"(?:hundreds|thousands|millions|billions) of)\b"
+    r"|#[\s-]?1\b",
     re.IGNORECASE,
 )
-_QUOTE_RE = re.compile(r"[\"“][^\"”\n]{15,}[\"”]\s*[-–—]\s*\w+")
+_NUMBER_RE = re.compile(
+    r"(?P<cur>[$€£])?\s?(?P<num>\d+(?:[.,]\d+)*)(?P<suf>\s?%|\s?[x×](?![a-z])|[km]\b)?(?P<tail>(?:\s[a-z']+){0,3})",
+    re.IGNORECASE,
+)
+_QUOTE_RE = re.compile(r"\"([^\"]{15,})\"|(?<!\w)'([^']{15,})'(?!\w)")
+_UNIT_WORDS = {"dollar": "$", "usd": "$", "euro": "€", "eur": "€", "pound": "£", "gbp": "£",
+               "percent": "%", "pct": "%", "time": "x", "×": "x"}
+# A number followed by one of these says nothing about a unit ("20 of our users").
+_NO_UNIT = {"of", "to", "and", "or", "in", "for", "on", "at", "a", "an", "the", "is", "are", "was",
+            "with", "by", "from", "as", "that", "this", "it", "we", "you", "your", "our", "but", "so"}
+
+
+def _clean(text: object) -> str:
+    """Plain quotes, plain hyphens and single spaces; case kept so findings read like the copy."""
+    return " ".join(str(text or "").translate(_QUOTE_CHARS).split())
+
+
+def _words(text: str) -> str:
+    return " ".join(_DASH_RE.sub(" ", text).split())
+
+
+def _key(text: str) -> str:
+    return re.sub(r"[^a-z0-9#]", "", text.lower())
+
+
+def _number_facts(text: str):
+    """Yield (shown, digits, symbol unit or "", following words, first following word as written)."""
+    for match in _NUMBER_RE.finditer(text):
+        digits = match.group("num").replace(",", "")
+        raw = match.group("tail").split()
+        tail = [w.lower().rstrip("s") if len(w) > 3 else w.lower() for w in raw]
+        symbol = match.group("cur") or (match.group("suf") or "").strip().lower()
+        if not symbol and tail and tail[0] in _UNIT_WORDS:
+            symbol = _UNIT_WORDS[tail[0]]
+        shown = f"{match.group('cur') or ''}{match.group('num')}{match.group('suf') or ''}".strip()
+        yield shown, digits, _UNIT_WORDS.get(symbol, symbol), tail, (raw[0] if raw else "")
 
 
 def _brief_source_text(brief: Brief) -> str:
-    """Everything the user stated as fact, lower-cased with single spaces."""
+    """Everything the user stated as fact."""
     parts = [brief.product, brief.benefit, brief.cta, brief.audience, brief.audience_notes]
     parts.extend(str(f) for f in brief.product_facts)
-    return " ".join(" ".join(parts).lower().split())
+    return _clean(" ".join(parts))
 
 
 def find_unsupported_claims(brief: Brief, text: str) -> List[str]:
-    """Return numbers, claim words and attributed quotes in ``text`` that the brief does not contain.
+    """Return figures, claim phrases and quoted passages in ``text`` that the brief does not contain.
 
-    shortcut: lexical match only, it cannot judge paraphrased claims ("the safest");
-    upgrade to a reviewed claim list per brand if that matters.
+    A figure is supported when the brief has the same number with the same unit
+    ("20 users" does not support "20%" or "20 hospitals"); a bare number only
+    needs the number. Claim phrases match whole words. Quoted passages of 15+
+    characters must appear in the brief.
+
+    shortcut: lexical match only. It cannot judge paraphrased or subjective claims
+    ("the safest choice"), numbers written as words outside the listed patterns, or
+    names of awards and publications it does not list; upgrade to a reviewed claim
+    list per brand if that matters.
     """
-    source = _brief_source_text(brief)
-    source_numbers = {m.group(0).strip() for m in _NUMBER_RE.finditer(source)}
-    source_digits = {re.sub(r"[^\d.,]", "", n) for n in source_numbers}
+    source, copy = _brief_source_text(brief), _clean(text)
     found: List[str] = []
 
     def add(item: str) -> None:
-        item = " ".join(item.split())
         if item and item.lower() not in (f.lower() for f in found):
             found.append(item)
 
-    for match in _NUMBER_RE.finditer(text or ""):
-        token = match.group(0).strip()
-        digits = re.sub(r"[^\d.,]", "", token)
-        if digits in source_digits:
-            continue
-        if len(digits) == 1 and not match.group(1):
-            continue  # "3 steps", list numbering: not a figure worth blocking on
-        add(token)
-    for match in _CLAIM_RE.finditer(text or ""):
-        if " ".join(match.group(0).lower().split()) not in source:
+    source_claims = {_key(m.group(0)) for m in _CLAIM_RE.finditer(source)}
+    # Claims are removed before counting numbers, so "SOC 2" is not also read as the figure 2.
+    source_facts = list(_number_facts(_words(_CLAIM_RE.sub(" ", source))))
+    for shown, digits, symbol, tail, raw in _number_facts(_words(_CLAIM_RE.sub(" ", copy))):
+        same_number = [fact for fact in source_facts if fact[1] == digits]
+        if symbol:
+            supported = any(fact[2] == symbol for fact in same_number)
+        elif not tail or tail[0] in _NO_UNIT:
+            # "1." list numbering and other lone single digits are not figures.
+            supported = bool(same_number) or len(digits) == 1
+        else:
+            supported = any(set(tail[:2]) & set(fact[3]) for fact in same_number)
+            shown = f"{shown} {raw}"
+        if not supported:
+            add(shown)
+    for match in _CLAIM_RE.finditer(copy):
+        if _key(match.group(0)) not in source_claims:
             add(match.group(0))
-    for match in _QUOTE_RE.finditer(text or ""):
-        if " ".join(match.group(0).lower().split()) not in source:
-            add("attributed quote")
+    lowered_source = _words(source).lower()
+    for match in _QUOTE_RE.finditer(copy):
+        quoted = _words(match.group(1) or match.group(2)).lower().strip(" ,.!?")
+        if quoted not in lowered_source:
+            add("quoted text")
     return found
 
 

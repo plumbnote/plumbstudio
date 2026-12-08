@@ -42,6 +42,17 @@ def normalize_utc(value: str) -> str:
     return parsed.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _plan_time(value: str, allow_past: bool) -> str:
+    """Normalise a time for a schedule; a past time would be "due" at once, so it needs opting in."""
+    normalized = normalize_utc(value)
+    if not allow_past and parse_utc(normalized) < datetime.now(timezone.utc) - timedelta(minutes=1):
+        raise ValueError(
+            f"{normalized} is in the past, so it would be due immediately. "
+            "Choose a future time, or allow it on purpose (CLI: schedule --allow-past)."
+        )
+    return normalized
+
+
 class SchedulingAdapter(ABC):
     """Abstract base class for scheduling adapters."""
 
@@ -98,7 +109,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
                 f"does not match approved revision ({draft.approved_revision})"
             )
 
-    def schedule(self, draft: DraftItem, scheduled_for: str) -> ScheduleRecord:
+    def schedule(self, draft: DraftItem, scheduled_for: str, allow_past: bool = False) -> ScheduleRecord:
         """
         Schedule an approved draft for delivery.
 
@@ -113,7 +124,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
             ValueError: If draft is not approved or latest revision doesn't match approved.
         """
         self._validate_draft_approved(draft)
-        scheduled_for = normalize_utc(scheduled_for)
+        scheduled_for = _plan_time(scheduled_for, allow_past)
 
         schedule = ScheduleRecord(
             draft_id=draft.draft_id,
@@ -189,7 +200,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
             result = [s for s in result if s.status == status]
         return result
 
-    def reschedule(self, schedule_id: str, new_scheduled_for: str) -> ScheduleRecord:
+    def reschedule(self, schedule_id: str, new_scheduled_for: str, allow_past: bool = False) -> ScheduleRecord:
         """Reschedule an undelivered schedule to a new ISO-8601 UTC datetime."""
         schedule = self.schedules.get(schedule_id)
         if not schedule:
@@ -197,7 +208,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         if schedule.status == "delivered":
             raise ValueError(f"Schedule {schedule_id} is already delivered and cannot be rescheduled")
 
-        schedule.scheduled_for = normalize_utc(new_scheduled_for)
+        schedule.scheduled_for = _plan_time(new_scheduled_for, allow_past)
         schedule.status = "scheduled"
         schedule.error = None
         self.save()
@@ -207,7 +218,8 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         """Export schedules as an RFC 5545 iCalendar (.ics) file."""
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(format_schedules_ics(self.list_schedules()), encoding="utf-8")
+        # Bytes, not write_text: text mode on Windows would turn CRLF into CR CR LF.
+        target.write_bytes(format_schedules_ics(self.list_schedules()).encode("utf-8"))
         return target
 
     def export_csv(self, path: str | Path) -> Path:
@@ -264,8 +276,8 @@ class LocalSchedulingAdapter(SchedulingAdapter):
 
 
 def csv_safe(value: object) -> object:
-    """Prefix text a spreadsheet would run as a formula (=, +, -, @, tab, CR) with a quote."""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+    """Prefix text a spreadsheet would run as a formula (=, +, -, @, also after leading whitespace)."""
+    if isinstance(value, str) and (value.lstrip()[:1] in ("=", "+", "-", "@") or value[:1] in ("\t", "\r")):
         return "'" + value
     return value
 
@@ -284,6 +296,20 @@ def _ics_text(value: object) -> str:
 def _ics_token(value: object) -> str:
     """Reduce an id to characters that are safe in a UID."""
     return "".join(ch for ch in str(value) if ch.isalnum() or ch in "-_") or "unknown"
+
+
+def _ics_fold(line: str) -> str:
+    """Fold a content line at 75 octets (RFC 5545 3.1) without splitting a character."""
+    parts, current, size = [], "", 0
+    for ch in line:
+        width = len(ch.encode("utf-8"))
+        if size + width > 75:
+            parts.append(current)
+            current, size = " ", 1
+        current += ch
+        size += width
+    parts.append(current)
+    return "\r\n".join(parts)
 
 
 def format_schedules_ics(schedules: List[ScheduleRecord]) -> str:
@@ -319,4 +345,4 @@ def format_schedules_ics(schedules: List[ScheduleRecord]) -> str:
             ]
         )
     lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"
+    return "\r\n".join(_ics_fold(line) for line in lines) + "\r\n"

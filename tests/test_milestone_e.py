@@ -92,7 +92,7 @@ def test_bulk_approve_reschedule_export_with_undo_and_scorecard_ui(tmp_path):
     assert all(d.status == "approved" for d in window.queue.list_drafts())
 
     # Bulk schedule/reschedule selected approved drafts -> verify schedules created + undoable
-    sched_count = window.draft_view.bulk_reschedule(when="2026-12-20T12:00:00Z")
+    sched_count = window.draft_view.bulk_reschedule(when="2099-12-20T12:00:00Z")
     assert sched_count == len(drafts)
     assert len(window.scheduler.list_schedules(status="scheduled")) == len(drafts)
 

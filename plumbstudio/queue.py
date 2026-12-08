@@ -128,8 +128,9 @@ class EditorialQueue:
         self.save()
         return draft
 
-    def approve(self, draft_id: str, reviewer: str, note: str = "") -> DraftItem:
-        """Approve a draft."""
+    def approve(self, draft_id: str, reviewer: str, note: str = "", allow_failed: bool = False) -> DraftItem:
+        """Approve a draft. A revision with a failed check needs ``allow_failed``,
+        and that override is written into the approval note."""
         draft = self.drafts.get(draft_id)
         if not draft:
             raise ValueError(f"Draft {draft_id} not found")
@@ -137,6 +138,15 @@ class EditorialQueue:
         latest_revision = draft.latest_revision
         if not latest_revision:
             raise ValueError(f"Draft {draft_id} has no revisions")
+
+        failed = [check.rule for check in latest_revision.checks if not check.passed]
+        if failed and not allow_failed:
+            raise ValueError(
+                f"Draft {draft_id} fails {', '.join(failed)}. Fix the copy, or approve it anyway "
+                "on purpose (CLI: approve --force)."
+            )
+        if failed:
+            note = f"Approved with failed checks: {', '.join(failed)}. {note}".strip()
 
         review_note = ReviewNote(
             author=reviewer,
