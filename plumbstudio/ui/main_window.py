@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QFrame,
+    QScrollArea,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -112,13 +113,15 @@ class PlumbStudioMainWindow(QMainWindow):
             theme_mode=self._theme_mode,
             settings_path=self._settings_path,
         )
-        for view in (
-            self.brief_view,
-            self.draft_view,
-            self.schedule_view,
-            self.settings_view,
-        ):
-            self.stack.addWidget(view)
+        self.stack.addWidget(self.brief_view)  # already scrolls inside
+        for view in (self.draft_view, self.schedule_view, self.settings_view):
+            # A scroll area per page, so the widest page no longer sets the window's
+            # minimum size (it was ~1200 px, too wide for a 1366 px laptop at 125%).
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidget(view)
+            self.stack.addWidget(scroll)
 
         self.nav_list = QListWidget()
         self.nav_list.setObjectName("navList")

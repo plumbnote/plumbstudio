@@ -102,6 +102,9 @@ class ScheduleBoardWidget(QWidget):
         self.calendar = QCalendarWidget()
         self.calendar.setObjectName("scheduleCalendar")
         self.calendar.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
+        # Weekends in red carry no meaning here; only scheduled days are highlighted.
+        for weekend in (Qt.Saturday, Qt.Sunday):
+            self.calendar.setWeekdayTextFormat(weekend, self.calendar.weekdayTextFormat(Qt.Monday))
         self.show_all_btn = QPushButton("Show all dates")
         self.show_all_btn.setObjectName("secondaryButton")
         self.filter_label = QLabel()
@@ -269,7 +272,7 @@ class ScheduleBoardWidget(QWidget):
             values = [
                 parsed.strftime("%Y-%m-%d %H:%M") if parsed else record.scheduled_for,
                 record.channel,
-                record.draft_id,
+                self._draft_label(record.draft_id),
                 f"v{record.revision}",
                 status_label(record.status),
                 record.schedule_id,
@@ -286,6 +289,14 @@ class ScheduleBoardWidget(QWidget):
             if record.schedule_id == selected:
                 self.table.selectRow(row)
         self.table.blockSignals(False)
+
+    def _draft_label(self, draft_id: str) -> str:
+        """First words of the draft, so a row is recognisable without its 8-character id."""
+        draft = self._queue.get_draft(draft_id)
+        rev = draft.latest_revision if draft else None
+        if rev is None:
+            return draft_id
+        return f"{' '.join((rev.subject or rev.body).split())[:40]} ({draft_id})"
 
     def _update_actions(self) -> None:
         record = self._scheduler.schedules.get(self._selected_schedule_id() or "")

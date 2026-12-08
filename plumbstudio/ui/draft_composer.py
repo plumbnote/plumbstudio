@@ -122,8 +122,10 @@ class DraftComposerWidget(QWidget):
 
         self.subject_input = QLineEdit()
         self.subject_input.setObjectName("draftSubject")
+        self.subject_input.setAccessibleName("Subject")
         self.body_input = QTextEdit()
         self.body_input.setObjectName("draftBody")
+        self.body_input.setAccessibleName("Body")
         self.body_input.setAcceptRichText(False)
         self.body_input.setTabChangesFocus(True)
         self.length_label = QLabel()

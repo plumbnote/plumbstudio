@@ -447,7 +447,7 @@ def test_investor_journey_through_the_real_widgets(window, tmp_path):
         brief._channel_checks[channel].setChecked(True)
     assert not brief.ai_toggle.isChecked()  # offline by default
     brief.generate_btn.click()
-    assert window.stack.currentWidget() is drafts
+    assert window.stack.currentWidget().widget() is drafts
     assert {d.channel for d in window.queue.list_drafts()} == set(DEFAULT_CHANNELS)
 
     social = next(d for d in window.queue.list_drafts() if d.channel == "Social")
