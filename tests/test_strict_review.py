@@ -474,3 +474,23 @@ def test_f9_data_file_names_are_matched_without_regard_to_case(tmp_path, name):
     (tmp_path / "workspace.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="Refusing to export"):
         refuse_data_file(tmp_path / name)
+
+
+def test_exit_code_2_for_not_found_and_missing_argument(tmp_path, capsys):
+    assert _cli(tmp_path, "inspect", "nope") == 2
+    assert _cli(tmp_path, "schedule", "nope", "--at", FUTURE) == 2
+    assert _cli(tmp_path, "mark-posted") == 2
+
+
+def test_exit_code_2_when_the_gui_extra_is_missing(tmp_path, monkeypatch):
+    import builtins
+
+    real = builtins.__import__
+
+    def fake(name, *a, **k):
+        if name.startswith("PySide6") or name.endswith("ui.app") or name == "ui.app":
+            raise ImportError("blocked", name="PySide6")
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", fake)
+    assert _cli(tmp_path, "gui") == 2

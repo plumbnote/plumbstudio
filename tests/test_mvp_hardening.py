@@ -117,7 +117,7 @@ def test_module_entry_point_returns_the_exit_code(tmp_path):
         capture_output=True,
         text=True,
     )
-    assert result.returncode == 1
+    assert result.returncode == 2
 
 
 def test_cli_custom_workspace_name_keeps_schedules_in_their_own_file(tmp_path, capsys):

@@ -20,7 +20,9 @@ def create_parser() -> argparse.ArgumentParser:
         description="PlumbStudio - A draft and approval workflow for marketing teams",
         epilog=(
             "PlumbStudio schedules approved copy and exports it; it does not publish to any "
-            "channel. 'mark-posted' only records that you posted it yourself."
+            "channel. 'mark-posted' only records that you posted it yourself. Exit codes "
+            "(shared by all Plumb apps): 0 success; 1 the check ran and found something; "
+            "2 could not do it (usage, bad or missing input, not found, refused); 130 interrupted."
         ),
     )
     parser.add_argument(
@@ -169,7 +171,7 @@ def cmd_gui(parsed: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         print(str(exc), file=sys.stderr)
-        return 1
+        return 2
     argv: List[str] = []
     workspace = getattr(parsed, "workspace", None)
     if workspace:
@@ -228,7 +230,7 @@ def cmd_inspect(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
     draft = queue.get_draft(parsed.draft_id)
     if not draft:
         print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
-        return 1
+        return 2
 
     print(f"Draft ID: {draft.draft_id}")
     print(f"Brief ID: {draft.brief_id}")
@@ -292,7 +294,7 @@ def cmd_schedule(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: L
     draft = queue.get_draft(parsed.draft_id)
     if not draft:
         print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
-        return 1
+        return 2
 
     queue.check_unchanged(scheduler)
     schedule = scheduler.schedule(draft, parsed.at, allow_past=parsed.allow_past)
@@ -321,7 +323,7 @@ def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Lo
             print("No due schedules to mark as posted.")
     else:
         print("Either provide a schedule_id or use --all-due", file=sys.stderr)
-        return 1
+        return 2
     return 0
 
 

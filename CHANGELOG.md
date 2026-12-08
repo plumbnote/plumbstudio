@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Prepared for the next release; not tagged or published yet.
 
+### Upgrade notes (breaking)
+- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"). A draft or schedule that is not found (`inspect`, `schedule`), `mark-posted` without a schedule id or `--all-due`, and `plumbstudio gui` without the `gui` extra now exit `2` (were `1`). `1` is no longer used by this CLI.
+
 ### Added
 - **Grounding check** (`unsupported_claims`) on every revision: figures (number plus unit), a fixed list of claim phrases and quoted passages that the brief does not contain are flagged, whether the copy came from a template, an AI provider or a person. It is lexical and does not catch paraphrased claims.
 - **Approval gate**: a revision with a failed check cannot be approved from the CLI, the API or the app without an explicit override (`approve --force`, "Approve anyway"), and the override is written into the approval note.
