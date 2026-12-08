@@ -367,3 +367,18 @@ def test_su12_a_dpapi_file_is_found_even_when_providers_json_says_keyring(tmp_pa
     config = _provider_config(tmp_path, secret="keyring")
     provider = providers.get_provider("groq", str(config))
     assert providers._resolve_api_key(provider, config) == "dpapi-key"
+
+
+def test_pst17_a_save_never_overwrites_changes_made_by_another_program(tmp_path):
+    queue, scheduler = _scheduled(tmp_path)[:2]
+    other_queue, other_scheduler = open_workspace(tmp_path / "workspace.json")
+    draft_id = next(iter(other_queue.drafts))
+    other_queue.revise(draft_id, "Edited in another window", "editor")
+    with pytest.raises(ValueError, match="changed by another program"):
+        queue.save()
+    with pytest.raises(ValueError, match="changed by another program"):
+        scheduler.save()
+    queue.load()
+    scheduler.load()
+    queue.save()  # after a reload the save goes through
+    assert queue.drafts[draft_id].latest_revision.body == "Edited in another window"

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .models import Brief, DraftItem, Revision, ReviewNote, GuidelineCheck
-from ._io import read_json, utc_now_iso, write_json_atomic
+from ._io import file_stamp, guard_unchanged, read_json, utc_now_iso, write_json_atomic
 from .brief_store import find_saved_brief
 from .generator import run_guideline_checks
 from .scheduler import LocalSchedulingAdapter, schedules_path_for
@@ -219,13 +219,16 @@ class EditorialQueue:
 
     def save(self) -> None:
         """Save queue to workspace file."""
+        guard_unchanged(self.workspace_path, self._stamp)
         write_json_atomic(
             self.workspace_path,
             {"drafts": {did: draft.to_dict() for did, draft in self.drafts.items()}},
         )
+        self._stamp = file_stamp(self.workspace_path)
 
     def load(self) -> None:
         """Load queue from workspace file."""
+        self._stamp = file_stamp(self.workspace_path)
         if not self.workspace_path.exists():
             self.drafts = {}
             return

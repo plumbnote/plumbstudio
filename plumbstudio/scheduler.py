@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional
 
-from ._io import read_json, refuse_data_file, utc_now_iso, write_json_atomic
+from ._io import file_stamp, guard_unchanged, read_json, refuse_data_file, utc_now_iso, write_json_atomic
 from .models import DraftItem, ScheduleRecord, status_label
 
 # PlumbStudio schedules and tracks; it never posts anywhere. This is the receipt
@@ -294,13 +294,16 @@ class LocalSchedulingAdapter:
 
     def save(self) -> None:
         """Save schedules to workspace file."""
+        guard_unchanged(self.workspace_path, self._stamp)
         write_json_atomic(
             self.workspace_path,
             {"schedules": {sid: schedule.to_dict() for sid, schedule in self.schedules.items()}},
         )
+        self._stamp = file_stamp(self.workspace_path)
 
     def load(self) -> None:
         """Load schedules from workspace file."""
+        self._stamp = file_stamp(self.workspace_path)
         if not self.workspace_path.exists():
             self.schedules = {}
             return

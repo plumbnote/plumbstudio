@@ -71,3 +71,21 @@ def refuse_data_file(path: str | Path) -> Path:
 def utc_now_iso() -> str:
     """Current UTC time as ``YYYY-MM-DDTHH:MM:SSZ``, the one timestamp format the stores use."""
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def file_stamp(path: Path):
+    """(mtime_ns, size) of ``path``, or None if it does not exist."""
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def guard_unchanged(path: Path, stamp) -> None:
+    """Refuse to save over a file another program (the CLI, a second window) changed since we read it."""
+    if file_stamp(path) != stamp:
+        raise ValueError(
+            f"{path.name} was changed by another program since PlumbStudio opened it. "
+            "Reload it (F5, or plumbstudio CLI: just run the command again) and redo this change, so neither copy is lost."
+        )

@@ -78,6 +78,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     app.setWindowIcon(app_icon())
     apply_theme(app, "dark")
 
+    def show_uncaught(exc_type, exc, tb):
+        # A refused save (e.g. the file changed on disk) must reach the user, not only stderr.
+        sys.__excepthook__(exc_type, exc, tb)
+        if issubclass(exc_type, (ValueError, OSError)):
+            QMessageBox.warning(QApplication.activeWindow(), "PlumbStudio", str(exc))
+
+    sys.excepthook = show_uncaught
+
     workspace = resolve_workspace(args.workspace, open_campaign=args.open_campaign)
     try:
         window = PlumbStudioMainWindow(workspace_path=str(workspace))
