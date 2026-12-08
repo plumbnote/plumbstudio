@@ -40,7 +40,10 @@ from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
 from plumbstudio.scheduler import LocalSchedulingAdapter, normalize_utc
 from plumbstudio.ui.ab_comparator import ABVariantComparatorWidget
-from plumbstudio.models import status_label
+from plumbstudio.models import preview_text, status_label
+
+# The review log lists what happened, so actions read as past events ("Ada · approved v3").
+_REVIEW_ACTIONS = {"approve": "approved", "request_changes": "requested changes on"}
 from plumbstudio.ui.briefs import find_brief
 from plumbstudio.ui.scorecard_widget import CampaignScorecardWidget
 from plumbstudio.ui.theme import status_pill_colors
@@ -691,7 +694,7 @@ class DraftComposerWidget(QWidget):
         for draft in drafts:
             rev = draft.latest_revision
             preview = (rev.subject or rev.body) if rev else ""
-            preview = " ".join(preview.split())[:48]
+            preview = preview_text(preview, 48)
             item = QListWidgetItem(
                 f"{draft.channel} · {status_label(draft.status)}\n{preview}"
             )
@@ -777,7 +780,7 @@ class DraftComposerWidget(QWidget):
         self._loaded = self._editor_text()
         self.review_log.setText(
             "\n".join(
-                f"{note.author} · {status_label(note.action)} on v{note.revision}"
+                f"{note.author} · {_REVIEW_ACTIONS.get(note.action, note.action)} v{note.revision}"
                 + (f": {note.note}" if note.note else "")
                 for note in draft.review_notes[-3:]
             )

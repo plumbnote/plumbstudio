@@ -16,6 +16,15 @@ def status_label(status: str) -> str:
     return _STATUS_LABELS.get(status) or status.replace("_", " ").capitalize()
 
 
+def preview_text(text: str, width: int) -> str:
+    """``text`` on one line, at most ``width`` characters, cut after a whole word with "…"."""
+    line = " ".join(text.split())
+    if len(line) <= width:
+        return line
+    cut = line[: width - 1].rsplit(" ", 1)[0]  # no space at all: keep the hard cut
+    return cut.rstrip(" ,.;:-") + "…"
+
+
 @dataclass
 class BrandGuidelines:
     """Brand guidelines including voice, editorial rules, and channel constraints."""

@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbstudio.models import ScheduleRecord, status_label
+from plumbstudio.models import ScheduleRecord, preview_text, status_label
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.scheduler import LocalSchedulingAdapter, parse_utc as _parse_utc
 from plumbstudio.ui.checklist_widget import PrePublishChecklistWidget
@@ -58,7 +58,7 @@ class ScheduleBoardWidget(QWidget):
 
         self.draft_selector = QComboBox()
         self.draft_selector.setObjectName("scheduleDraftSelector")
-        self.draft_selector.setPlaceholderText("No approved drafts yet")
+        self.draft_selector.setPlaceholderText("No approved drafts waiting to be scheduled")
         self.schedule_datetime = QDateTimeEdit()
         self.schedule_datetime.setTimeZone(QTimeZone(b"UTC"))
         self.schedule_datetime.setDisplayFormat("yyyy-MM-dd HH:mm 'UTC'")
@@ -213,7 +213,7 @@ class ScheduleBoardWidget(QWidget):
         self.draft_selector.clear()
         for draft in self._queue.list_drafts(status="approved"):
             rev = draft.latest_revision
-            preview = " ".join((rev.subject or rev.body).split())[:50] if rev else ""
+            preview = preview_text(rev.subject or rev.body, 50) if rev else ""
             self.draft_selector.addItem(
                 f"{draft.channel} · {preview} ({draft.draft_id})", draft.draft_id
             )
@@ -296,7 +296,7 @@ class ScheduleBoardWidget(QWidget):
         rev = draft.latest_revision if draft else None
         if rev is None:
             return draft_id
-        return f"{' '.join((rev.subject or rev.body).split())[:40]} ({draft_id})"
+        return f"{preview_text(rev.subject or rev.body, 40)} ({draft_id})"
 
     def _update_actions(self) -> None:
         record = self._scheduler.schedules.get(self._selected_schedule_id() or "")
