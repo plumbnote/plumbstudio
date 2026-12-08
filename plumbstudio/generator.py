@@ -22,8 +22,7 @@ def generate_drafts(
 
     Args:
         brief: The product brief containing product, benefit, cta, audience, etc.
-        channels: Optional list of channels to generate. Defaults to Email and Social
-            (DEFAULT_CHANNELS lists all four).
+        channels: Optional list of channels to generate. Defaults to DEFAULT_CHANNELS (all four).
         use_ai: When True, attempt AI generation via ~/.plumbnote/providers.json
             with automatic fallback to local templates.
         provider_name: Optional PlumbCenter provider name override.
