@@ -26,6 +26,10 @@ Prepared for the next release; not tagged or published yet.
 - Sample data is attributed to "Sample data (not a real reviewer)" and is not merged into a workspace that already has drafts without asking. The "SaaS Feature Launch" starter no longer ships an invented compliance claim.
 - Bulk approve skips drafts with a failed check and says so.
 - Links, badges and installers point at `github.com/plumbnote/plumbstudio`.
+- Without `--workspace`, the CLI and the app use `~/.plumbstudio/workspace.json` instead of a folder relative to where they were started. An existing `.plumbstudio/workspace.json` in the current folder is still used, with a notice.
+- The pre-publish checklist calls its items "key" rather than "required": it is a reminder and does not block scheduling or marking posted.
+- Pages scroll instead of forcing a 1200-pixel minimum window; the Subject and Body editors have accessible names; schedule rows show the draft's first words.
+- `packaging/build.ps1` builds with the repo's `.venv` (or `-Python`), and the Windows installer always registers its uninstall entry, verifies a downloaded `install.ps1` against `SHA256SUMS.txt` and refuses an `http://` release base.
 
 ### Fixed
 - `.ics` export was written with `CR CR LF` line ends on Windows and with unfolded long lines; it is now written as bytes and folded at 75 octets.
@@ -39,11 +43,23 @@ Prepared for the next release; not tagged or published yet.
 - `python -m plumbstudio` always exited 0.
 - CLI `revise` reported skipped checks as PASS; it now checks against the saved brief.
 - Workspace, schedule, preset and checklist files are written atomically.
+- **Approval gate in the core** (CLI and app alike): revising or sending back a scheduled draft fails its schedule at once; marking posted, "mark due as posted" and rescheduling refuse a schedule whose revision is no longer approved, so unapproved copy can never be recorded as posted. Re-approving a draft that is already scheduled is refused, so the same copy cannot be scheduled twice. Bulk Schedule in the app asks for the time and skips drafts that are not approved at their current revision.
+- Markdown and HTML campaign exports show the approved revision and flag copy that is not approved ("do not post").
+- Exports (CLI and app) refuse to overwrite workspace data files such as `schedules.json` or `workspace.json`.
+- The demo scheduled fixed January 2027 dates and would have failed once they passed; it now schedules the week after next. Its backup check compares every restored file byte for byte.
+- Brief and brand JSON with a wrong field type (a list given as text, a number for the product, an unknown field) is a clear error instead of a traceback or drafts made of single letters.
+- Banned terms are matched as whole words, case-insensitively, in the subject as well as the body.
+- Spelled-out figures ("fifty percent"), "in half" and "doubles your" need support in the brief like digits do.
+- The shared `settings.json` follows `PLUMBNOTE_HOME`, is merged rather than replaced, and is left alone if it cannot be read.
+- AI fallback notices say why (no key, HTTP status, network error, unusable reply). A non-JSON page (proxy or captive portal) or a plain-text reply is no longer used as copy. Anthropic replies get room for a full Blog post.
+- A damaged workspace at startup explains how to reach Restore; a bad `--import-brief` file is reported as such.
 
 ### Security
 - CSV export neutralises formula cells (also behind leading whitespace); iCalendar export escapes CR/LF and control characters; Markdown export contains user text (quoted copy, escaped pipes, backticks and `<`).
+- Provider redirects must keep scheme, host and port, so an API key is never sent to another port or over plain `http://`.
+- DPAPI key files are found by PlumbCenter's file-name rule, which also stops a provider id from reading files outside the secrets folder. A DPAPI file is tried even when `providers.json` says the key is in the keyring.
 
-## [1.1.0] - 2026-11-30
+## [1.1.0] - 2026-12-01
 
 The first feature release after 1.0: faster onboarding, safer review, and a one-line install.
 
