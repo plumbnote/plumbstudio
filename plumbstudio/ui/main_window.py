@@ -470,11 +470,17 @@ class PlumbStudioMainWindow(QMainWindow):
             ),
         ]
 
+    def _undo_result(self, done: str, count_before: int) -> str:
+        if self.undo_stack.count() < count_before:  # the step dropped itself (see undo_stack)
+            return "Not changed: the workspace was edited after that step, so it can no longer be undone or redone."
+        return done
+
     def undo(self) -> bool:
         """Undo the last snapshot on the shared QUndoStack (or focused text editor)."""
         if self.undo_stack.canUndo():
+            before = self.undo_stack.count()
             self.undo_stack.undo()
-            self._show_message("Undid last edit.")
+            self._show_message(self._undo_result("Undid last edit.", before))
             return True
         focus = QApplication.focusWidget()
         if focus is not None and hasattr(focus, "undo"):
@@ -485,8 +491,9 @@ class PlumbStudioMainWindow(QMainWindow):
     def redo(self) -> bool:
         """Redo the last undone snapshot on the shared QUndoStack (or focused text editor)."""
         if self.undo_stack.canRedo():
+            before = self.undo_stack.count()
             self.undo_stack.redo()
-            self._show_message("Redid edit.")
+            self._show_message(self._undo_result("Redid edit.", before))
             return True
         focus = QApplication.focusWidget()
         if focus is not None and hasattr(focus, "redo"):

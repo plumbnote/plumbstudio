@@ -236,22 +236,28 @@ class LocalSchedulingAdapter:
         """Move an undelivered schedule to a new ISO-8601 UTC datetime.
 
         Refused when the scheduled revision is no longer approved, so a failed stale
-        record cannot be brought back to life.
+        record cannot be brought back to life. A record revived after its revision was
+        approved again makes the draft ``scheduled`` again (the caller saves the queue).
         """
         schedule = self.schedules.get(schedule_id)
         if not schedule:
             raise ValueError(f"Schedule {schedule_id} not found")
         if schedule.status == "delivered":
             raise ValueError(f"Schedule {schedule_id} is already delivered and cannot be rescheduled")
-        if is_stale(schedule, drafts.get(schedule.draft_id)):
+        draft = drafts.get(schedule.draft_id)
+        if is_stale(schedule, draft):
             raise ValueError(
                 f"Schedule {schedule_id}: draft {schedule.draft_id} v{schedule.revision} is no longer "
                 "approved. Approve the current revision and schedule it again."
             )
 
+        if schedule.status != "scheduled" and draft.status == "delivered":
+            raise ValueError(f"Draft {schedule.draft_id} is already marked posted; schedule a new revision instead")
         schedule.scheduled_for = _plan_time(new_scheduled_for, allow_past)
         schedule.status = "scheduled"
         schedule.error = None
+        if draft.status == "approved":
+            draft.status = "scheduled"
         self.save()
         return schedule
 

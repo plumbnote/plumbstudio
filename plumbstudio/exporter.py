@@ -35,6 +35,9 @@ def _export_revision(draft: DraftItem):
     approved = next((r for r in draft.revisions if r.version == draft.approved_revision), None)
     if approved is None:
         return latest, "Not approved: do not post this copy."
+    if draft.status not in ("approved", "scheduled", "delivered"):
+        # Changes were requested after approval: that approval no longer holds.
+        return approved, f"Not approved ({status_label(draft.status).lower()}): do not post this copy."
     if latest is not None and latest.version != approved.version:
         return approved, f"Shows approved v{approved.version}; newer v{latest.version} is not approved."
     return approved, None

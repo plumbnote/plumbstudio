@@ -436,6 +436,7 @@ class DraftComposerWidget(QWidget):
                 before,
                 self._snapshot_queue_and_schedules(),
                 self._restore_queue_and_schedules,
+                self._snapshot_queue_and_schedules,
             )
             self.refresh_queue_list()
             self.draft_updated.emit(targets[0])
@@ -490,6 +491,7 @@ class DraftComposerWidget(QWidget):
                 self._queue.check_unchanged(sched)
                 if existing:
                     sched.reschedule(existing[-1].schedule_id, target_when, drafts=self._queue.drafts)
+                    self._queue.save()
                 elif draft.status == "approved":
                     sched.schedule(draft, target_when)
                     self._queue.save()
@@ -510,6 +512,7 @@ class DraftComposerWidget(QWidget):
                 before,
                 self._snapshot_queue_and_schedules(),
                 self._restore_queue_and_schedules,
+                self._snapshot_queue_and_schedules,
             )
             self.refresh_queue_list()
             self.draft_updated.emit(targets[0])

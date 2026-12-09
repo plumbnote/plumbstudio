@@ -19,7 +19,7 @@ VALID_THEMES = ("dark", "light")
 def default_settings_path() -> Path:
     """Return the shared settings.json: $PLUMBNOTE_HOME/settings.json, else ~/.plumbnote/settings.json."""
     home = os.environ.get("PLUMBNOTE_HOME")
-    return (Path(home) if home else Path.home() / ".plumbnote") / "settings.json"
+    return (Path(home).expanduser() if home else Path.home() / ".plumbnote") / "settings.json"
 
 
 def _read(target: Path) -> Dict[str, Any]:
@@ -66,6 +66,7 @@ def save_shared_theme(theme: str, path: Optional[str | Path] = None) -> Path:
 
     target = Path(path) if path is not None else default_settings_path()
     data = _read(target)
+    data.setdefault("version", 1)  # PlumbCenter's settings.json contract
     data["theme"] = normalized
     write_json_atomic(target, data)
     return target

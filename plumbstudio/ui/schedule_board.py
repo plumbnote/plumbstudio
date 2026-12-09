@@ -387,7 +387,9 @@ class ScheduleBoardWidget(QWidget):
             return None
         new_when = when or self.scheduled_for_iso()
         try:
+            self._queue.check_unchanged(self._scheduler)
             record = self._scheduler.reschedule(schedule_id, new_when, drafts=self._queue.drafts)
+            self._queue.save()  # a revived record makes its draft scheduled again
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Reschedule failed", str(exc))
             return None
