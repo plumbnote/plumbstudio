@@ -26,6 +26,12 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 keywords = ["marketing", "content-operations", "editorial-workflow", "approval-workflow", "qt6", "pyside6"]
+dependencies = [
+    # Shared PLUMBNOTE_HOME / providers.json / settings.json / key-storage contract.
+    # NOTE: github.com/plumbnote/plumbnote-common does not exist yet (founder decision);
+    # until it does, install a local checkout first: pip install -e ../plumbnote-common
+    "plumbnote-common @ git+https://github.com/plumbnote/plumbnote-common",
+]
 
 [project.urls]
 Homepage = "https://github.com/plumbnote/plumbstudio"

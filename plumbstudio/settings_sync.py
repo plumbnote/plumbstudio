@@ -6,52 +6,28 @@ preserving any unrelated keys managed by PlumbCenter or sibling apps.
 
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from ._io import write_json_atomic
+from plumbnote_common import settings as shared_settings
+from plumbnote_common.paths import settings_path
 
 VALID_THEMES = ("dark", "light")
 
 
 def default_settings_path() -> Path:
     """Return the shared settings.json: $PLUMBNOTE_HOME/settings.json, else ~/.plumbnote/settings.json."""
-    home = os.environ.get("PLUMBNOTE_HOME")
-    return (Path(home) if home else Path.home() / ".plumbnote") / "settings.json"
-
-
-def _read(target: Path) -> Dict[str, Any]:
-    """The settings dict; {} if the file is missing. Raises ValueError if it cannot be read."""
-    if not target.exists():
-        return {}
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:  # ValueError covers bad JSON and bad UTF-8
-        raise ValueError(f"Could not read shared settings {target}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise ValueError(f"Shared settings {target} is not a JSON object")
-    return data
+    return settings_path()
 
 
 def load_shared_settings(path: Optional[str | Path] = None) -> Dict[str, Any]:
     """Load the shared settings safely for reading, returning {} if missing or unreadable."""
-    try:
-        return _read(Path(path) if path is not None else default_settings_path())
-    except ValueError:
-        return {}
+    return shared_settings.read_settings(path=path)
 
 
 def load_shared_theme(path: Optional[str | Path] = None) -> Optional[str]:
     """Return 'dark' or 'light' from shared settings, or None if unset/invalid."""
-    data = load_shared_settings(path)
-    raw = data.get("theme")
-    if isinstance(raw, str):
-        normalized = raw.strip().lower()
-        if normalized in VALID_THEMES:
-            return normalized
-    return None
+    return shared_settings.load_theme(path=path, themes=VALID_THEMES)
 
 
 def save_shared_theme(theme: str, path: Optional[str | Path] = None) -> Path:
@@ -60,12 +36,4 @@ def save_shared_theme(theme: str, path: Optional[str | Path] = None) -> Path:
     If the existing file cannot be read (locked, damaged), nothing is written and
     ValueError is raised: overwriting it would erase the other apps' settings.
     """
-    normalized = theme.strip().lower()
-    if normalized not in VALID_THEMES:
-        raise ValueError(f"Unsupported theme {theme!r}; expected one of {VALID_THEMES}")
-
-    target = Path(path) if path is not None else default_settings_path()
-    data = _read(target)
-    data["theme"] = normalized
-    write_json_atomic(target, data)
-    return target
+    return shared_settings.save_theme(theme, path=path, themes=VALID_THEMES)
