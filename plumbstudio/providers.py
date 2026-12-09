@@ -511,23 +511,23 @@ def _read_dpapi_file(provider_id: str, config_path: Path) -> Optional[bytes]:
         return None
     roots = [config_path.parent]
     home = os.environ.get("PLUMBNOTE_HOME")
-    roots.append(Path(home) if home else Path.home() / ".plumbnote")
-    seen = set()
+    roots.append(Path(home).expanduser() if home else Path.home() / ".plumbnote")
+    # Contract name first (secrets/<id>.bin, what PlumbCenter writes today), then the
+    # legacy names, so a leftover .dpapi never serves a key that has since been replaced.
+    candidates = [root / "secrets" / f"{name}.bin" for root in roots]
     for root in roots:
-        for candidate in (
-            root / "secrets" / f"{name}.dpapi",
-            root / "secrets" / f"{name}.bin",
-            root / f"{name}.dpapi",
-        ):
-            marker = str(candidate)
-            if marker in seen:
-                continue
-            seen.add(marker)
-            try:
-                if candidate.is_file():
-                    return candidate.read_bytes()
-            except OSError:
-                continue
+        candidates += [root / "secrets" / f"{name}.dpapi", root / f"{name}.dpapi"]
+    seen = set()
+    for candidate in candidates:
+        marker = str(candidate)
+        if marker in seen:
+            continue
+        seen.add(marker)
+        try:
+            if candidate.is_file():
+                return candidate.read_bytes()
+        except OSError:
+            continue
     return None
 
 

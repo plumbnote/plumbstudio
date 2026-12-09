@@ -35,6 +35,7 @@ Prepared for the next release; not tagged or published yet.
 - `packaging/build.ps1` builds with the repo's `.venv` (or `-Python`), and the Windows installer always registers its uninstall entry, verifies a downloaded `install.ps1` against `SHA256SUMS.txt` and refuses an `http://` release base.
 
 ### Fixed
+- A Windows DPAPI key file is now read as `secrets/<id>.bin` (PlumbCenter's name) first and only then as the legacy `secrets/<id>.dpapi`, so a leftover old file can no longer supply a key that has since been replaced.
 - Undo or redo of a bulk approve or bulk schedule no longer rolls back drafts, revisions or schedules changed after that step; the step is dropped and the status bar says so.
 - Markdown and HTML exports mark a draft sent back with "request changes" as not approved, even though it was approved before.
 - Rescheduling a schedule after its revision was approved again marks the draft scheduled again (it stayed "approved").
