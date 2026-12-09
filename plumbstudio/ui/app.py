@@ -98,7 +98,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "To get going: move that file aside, or start with another workspace "
             "(plumbstudio-gui --workspace <new file>) and use File > Restore workspace there.",
         )
-        return 1
+        # Shared exit codes: 2 a damaged or invalid workspace file, 3 it could not be read.
+        return 2 if isinstance(exc, ValueError) else 3
     if args.import_brief:
         try:
             window.import_brief_on_launch(args.import_brief)

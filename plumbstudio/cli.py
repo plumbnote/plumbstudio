@@ -1,11 +1,14 @@
 """Command-line interface for PlumbStudio."""
 
 import argparse
+import os
 import sys
+import traceback
 from pathlib import Path
 from typing import List, Optional
 
 from . import __version__
+from ._io import RefusedError, StaleFileError
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
 from .queue import EditorialQueue, default_workspace_path, open_workspace
@@ -21,12 +24,16 @@ def create_parser() -> argparse.ArgumentParser:
         epilog=(
             "PlumbStudio schedules approved copy and exports it; it does not publish to any "
             "channel. 'mark-posted' only records that you posted it yourself. Exit codes "
-            "(shared by all Plumb apps): 0 success; 1 the check ran and found something; "
-            "2 could not do it (usage, bad or missing input, not found, refused); 130 interrupted."
+            "(shared by all Plumb apps): 0 success; 1 refused by a rule (failed check, not "
+            "approved, already done) or stale schedules blocked; 2 usage or bad input; "
+            "3 file, I/O or internal error; 130 interrupted."
         ),
     )
     parser.add_argument(
         "--version", action="version", version=f"plumbstudio {__version__}"
+    )
+    parser.add_argument(
+        "--debug", action="store_true", help="Show the traceback of an error (or set PLUMB_DEBUG=1)"
     )
     parser.add_argument(
         "--workspace",
@@ -116,19 +123,47 @@ def create_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# Exit codes shared by every Plumb app (README, "Exit codes").
+EXIT_OK, EXIT_FOUND, EXIT_USAGE, EXIT_RUNTIME, EXIT_INTERRUPTED = 0, 1, 2, 3, 130
+
+
 def main(args: Optional[List[str]] = None) -> int:
     parser = create_parser()
-    parsed = parser.parse_args(args)
-
-    if parsed.command == "gui":
-        return cmd_gui(parsed)
+    parsed = parser.parse_args(args)  # usage errors exit 2 here
+    debug = parsed.debug or os.environ.get("PLUMB_DEBUG") == "1"
 
     try:
+        if parsed.command == "gui":
+            return cmd_gui(parsed)
         return _dispatch(parsed)
-    except (ValueError, OSError) as exc:
-        # Bad input and unreadable files are user errors, not crashes.
-        print(f"plumbstudio: error: {exc}", file=sys.stderr)
-        return 2
+    except KeyboardInterrupt:
+        print("plumbstudio: interrupted", file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except StaleFileError as exc:  # another program changed the files: not the user's input
+        return _fail(exc, EXIT_RUNTIME, debug)
+    except RefusedError as exc:  # the rules said no; nothing changed
+        return _fail(exc, EXIT_FOUND, debug)
+    except ValueError as exc:  # bad input: a file, a date, an id
+        return _fail(exc, EXIT_USAGE, debug)
+    except OSError as exc:  # reading or writing workspace files failed
+        return _fail(exc, EXIT_RUNTIME, debug)
+    except Exception as exc:  # a bug: one line, the traceback only on request
+        return _fail(f"unexpected internal error: {exc!r} (rerun with --debug for details)", EXIT_RUNTIME, debug)
+
+
+def _fail(message: object, code: int, debug: bool) -> int:
+    if debug:
+        traceback.print_exc()
+    print(f"plumbstudio: error: {message}", file=sys.stderr)
+    return code
+
+
+def _read_input(loader, path: str, what: str):
+    """A missing or unreadable input file is the user's input error (exit 2), not an I/O failure."""
+    try:
+        return loader(path)
+    except OSError as exc:
+        raise ValueError(f"cannot read {what} {path}: {exc.strerror or exc}") from exc
 
 
 def _dispatch(parsed: argparse.Namespace) -> int:
@@ -171,7 +206,7 @@ def cmd_gui(parsed: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         print(str(exc), file=sys.stderr)
-        return 2
+        return EXIT_RUNTIME  # a missing dependency
     argv: List[str] = []
     workspace = getattr(parsed, "workspace", None)
     if workspace:
@@ -187,10 +222,10 @@ def cmd_gui(parsed: argparse.Namespace) -> int:
 
 
 def cmd_generate(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
-    brief = load_brief(parsed.brief_path)
+    brief = _read_input(load_brief, parsed.brief_path, "brief file")
 
     if parsed.brand:
-        brand = load_brand_guidelines(parsed.brand)
+        brand = _read_input(load_brand_guidelines, parsed.brand, "brand file")
         brief.brand = brand
 
     drafts = generate_drafts(brief, parsed.channels)
@@ -230,7 +265,7 @@ def cmd_inspect(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
     draft = queue.get_draft(parsed.draft_id)
     if not draft:
         print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
 
     print(f"Draft ID: {draft.draft_id}")
     print(f"Brief ID: {draft.brief_id}")
@@ -294,7 +329,7 @@ def cmd_schedule(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: L
     draft = queue.get_draft(parsed.draft_id)
     if not draft:
         print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
 
     queue.check_unchanged(scheduler)
     schedule = scheduler.schedule(draft, parsed.at, allow_past=parsed.allow_past)
@@ -312,8 +347,16 @@ def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Lo
         queue.save()
         print(f"Marked schedule {parsed.schedule_id} as posted (recorded only; nothing was sent)")
     elif parsed.all_due:
+        # Fail stale schedules first so they can be reported, as the app does.
+        blocked = scheduler.cancel_stale(queue.drafts)
         delivered = scheduler.deliver_due(parsed.as_of, drafts=queue.drafts)
         queue.save()
+        for schedule in blocked:
+            print(
+                f"Blocked schedule {schedule.schedule_id} (draft {schedule.draft_id} v{schedule.revision}): "
+                "that revision is no longer approved",
+                file=sys.stderr,
+            )
         for schedule in delivered:
             print(
                 f"Marked schedule {schedule.schedule_id} as posted "
@@ -321,9 +364,11 @@ def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Lo
             )
         if not delivered:
             print("No due schedules to mark as posted.")
+        if blocked:
+            return EXIT_FOUND
     else:
         print("Either provide a schedule_id or use --all-due", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
     return 0
 
 

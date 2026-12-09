@@ -170,7 +170,7 @@ def test_app_main_honours_workspace_argument(qapp, monkeypatch, tmp_path):
 def test_app_main_reports_corrupt_workspace(qapp, dialogs, tmp_path):
     broken = tmp_path / "workspace.json"
     broken.write_text("{not json", encoding="utf-8")
-    assert app_module.main(["--workspace", str(broken)]) == 1
+    assert app_module.main(["--workspace", str(broken)]) == 2
     assert dialogs["calls"][0][0] == "critical"
 
 

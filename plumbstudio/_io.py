@@ -33,6 +33,10 @@ def write_json_atomic(path: Path, payload: Any) -> None:
         tmp.unlink(missing_ok=True)
 
 
+class RefusedError(ValueError):
+    """A workflow rule refused the action (failed check, not approved, already done); nothing changed."""
+
+
 class StaleFileError(ValueError):
     """A workspace file was changed by another program since we read it; nothing was written."""
 

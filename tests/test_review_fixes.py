@@ -50,7 +50,7 @@ def test_cli_approve_needs_force_for_failed_checks(tmp_path, capsys):
     assert _cli(tmp_path, "generate", _brief_file(tmp_path), "--channels", "Email") == 0
     draft_id = EditorialQueue(str(tmp_path / "workspace.json")).list_drafts()[0].draft_id
     assert _cli(tmp_path, "revise", draft_id, "--body", "Award-winning and 99% better.", "--author", "me") == 0
-    assert _cli(tmp_path, "approve", draft_id, "--reviewer", "lead") == 2
+    assert _cli(tmp_path, "approve", draft_id, "--reviewer", "lead") == 1  # refused by a rule
     assert "--force" in capsys.readouterr().err
     assert _cli(tmp_path, "schedule", draft_id, "--at", FUTURE) != 0  # still not approved
     assert _cli(tmp_path, "approve", draft_id, "--reviewer", "lead", "--force") == 0

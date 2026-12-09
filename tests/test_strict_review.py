@@ -482,7 +482,7 @@ def test_exit_code_2_for_not_found_and_missing_argument(tmp_path, capsys):
     assert _cli(tmp_path, "mark-posted") == 2
 
 
-def test_exit_code_2_when_the_gui_extra_is_missing(tmp_path, monkeypatch):
+def test_exit_code_3_when_the_gui_extra_is_missing(tmp_path, monkeypatch):
     import builtins
 
     real = builtins.__import__
@@ -493,7 +493,7 @@ def test_exit_code_2_when_the_gui_extra_is_missing(tmp_path, monkeypatch):
         return real(name, *a, **k)
 
     monkeypatch.setattr(builtins, "__import__", fake)
-    assert _cli(tmp_path, "gui") == 2
+    assert _cli(tmp_path, "gui") == 3  # a missing dependency
 
 
 # -- overnight pass 1: hostile audit of the fixes -----------------------------------
