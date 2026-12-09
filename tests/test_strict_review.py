@@ -355,6 +355,24 @@ def test_pst20_dpapi_ids_use_plumbcenter_file_names_and_cannot_traverse(tmp_path
     assert _read_dpapi_file("openai", config) is None
 
 
+def test_the_contract_bin_file_wins_over_a_leftover_dpapi_file(tmp_path, monkeypatch):
+    import sys
+
+    from plumbstudio import providers
+
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "keyring", None)
+    (tmp_path / "secrets").mkdir()
+    (tmp_path / "secrets" / "groq.dpapi").write_bytes(b"old")
+    (tmp_path / "secrets" / "groq.bin").write_bytes(b"new")
+    monkeypatch.setattr(providers, "_unprotect_dpapi", lambda blob: {b"old": "old-key", b"new": "new-key"}[blob])
+    config = _provider_config(tmp_path, secret="dpapi")
+    provider = providers.get_provider("groq", str(config))
+    assert providers._resolve_api_key(provider, config) == "new-key"
+    (tmp_path / "secrets" / "groq.bin").unlink()  # legacy file still works on its own
+    assert providers._resolve_api_key(provider, config) == "old-key"
+
+
 def test_su12_a_dpapi_file_is_found_even_when_providers_json_says_keyring(tmp_path, monkeypatch):
     import sys
 
