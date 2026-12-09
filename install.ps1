@@ -21,7 +21,7 @@
         -InstallDir     / PLUMBSTUDIO_INSTALL_DIR    default %LOCALAPPDATA%\Programs\PlumbStudio
         -ReleaseBase    / PLUMBSTUDIO_RELEASE_BASE   URL or local folder holding the release assets
         -DesktopShortcut/ PLUMBSTUDIO_DESKTOP_SHORTCUT=1
-        -NoShortcut     / PLUMBSTUDIO_NO_SHORTCUT=1   skip Start Menu shortcut and uninstall entry
+        -NoShortcut     / PLUMBSTUDIO_NO_SHORTCUT=1   skip the Start Menu shortcut (the uninstall entry is still registered)
         -Uninstall      / PLUMBSTUDIO_UNINSTALL=1
 #>
 param(
@@ -41,6 +41,7 @@ $Repo = "plumbnote/plumbstudio"
 $Version = $Version.TrimStart("v")
 $Tag = "v$Version"
 if (-not $ReleaseBase) { $ReleaseBase = "https://github.com/$Repo/releases/download/$Tag" }
+if ($ReleaseBase -match '^http://') { throw "Refusing a plain http:// release base; use https:// or a local folder." }
 $ZipName = "PlumbStudio-$Tag-windows-x64.zip"
 $StartMenuLink = Join-Path ([Environment]::GetFolderPath("Programs")) "PlumbStudio.lnk"
 $DesktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "PlumbStudio.lnk"
@@ -86,6 +87,20 @@ function Get-ReleaseFile([string]$Name, [string]$Destination) {
     }
 }
 
+function Assert-Checksum([string]$Name, [string]$Path, [string]$SumsPath) {
+    $expected = $null
+    foreach ($line in Get-Content $SumsPath) {
+        $parts = $line.Trim() -split '\s+\*?', 2
+        if ($parts.Count -eq 2 -and $parts[1].TrimStart('*') -eq $Name) { $expected = $parts[0].ToLowerInvariant() }
+    }
+    if (-not $expected) { throw "SHA256SUMS.txt has no entry for $Name" }
+    $actual = (Get-FileHash -Algorithm SHA256 $Path).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) {
+        throw "Checksum mismatch for $Name (expected $expected, got $actual). Nothing was installed."
+    }
+    Write-Host "    $Name $actual  OK"
+}
+
 function New-Shortcut([string]$Path, [string]$Target) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($Path)
@@ -122,17 +137,7 @@ try {
     Get-ReleaseFile "SHA256SUMS.txt" $sumsPath
 
     Write-Step "Checking SHA-256"
-    $expected = $null
-    foreach ($line in Get-Content $sumsPath) {
-        $parts = $line.Trim() -split '\s+\*?', 2
-        if ($parts.Count -eq 2 -and $parts[1].TrimStart('*') -eq $ZipName) { $expected = $parts[0].ToLowerInvariant() }
-    }
-    if (-not $expected) { throw "SHA256SUMS.txt has no entry for $ZipName" }
-    $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
-    if ($actual -ne $expected) {
-        throw "Checksum mismatch for $ZipName (expected $expected, got $actual). Nothing was installed."
-    }
-    Write-Host "    $actual  OK"
+    Assert-Checksum $ZipName $zipPath $sumsPath
 
     Write-Step "Unpacking"
     $staging = Join-Path $Work "PlumbStudio"
@@ -174,30 +179,34 @@ try {
     if (-not $NoShortcut) {
         New-Shortcut $StartMenuLink $exe
         if ($DesktopShortcut) { New-Shortcut $DesktopLink $exe }
-
-        # Keep a copy of this installer so "Apps & features" can uninstall.
-        $selfCopy = Join-Path $InstallDir "uninstall.ps1"
-        if ($PSCommandPath) {
-            Copy-Item -Force $PSCommandPath $selfCopy
-        } else {
-            Get-ReleaseFile "install.ps1" $selfCopy
-        }
-        New-Item -Force $UninstallKey | Out-Null
-        $size = [int]((Get-ChildItem -Recurse -File $InstallDir | Measure-Object Length -Sum).Sum / 1KB)
-        $values = @{
-            DisplayName     = "PlumbStudio"
-            DisplayVersion  = $Version
-            Publisher       = "Plumbnote"
-            DisplayIcon     = "$exe,0"
-            InstallLocation = $InstallDir
-            URLInfoAbout    = "https://github.com/$Repo"
-            UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$selfCopy`" -Uninstall -InstallDir `"$InstallDir`""
-        }
-        foreach ($k in $values.Keys) { Set-ItemProperty -Path $UninstallKey -Name $k -Value $values[$k] }
-        Set-ItemProperty -Path $UninstallKey -Name EstimatedSize -Value $size -Type DWord
-        Set-ItemProperty -Path $UninstallKey -Name NoModify -Value 1 -Type DWord
-        Set-ItemProperty -Path $UninstallKey -Name NoRepair -Value 1 -Type DWord
     }
+
+    # Always register an uninstall entry, shortcuts or not. Keep a copy of this
+    # installer for it; a downloaded copy must match SHA256SUMS.txt like the app.
+    $selfCopy = Join-Path $InstallDir "uninstall.ps1"
+    if ($PSCommandPath) {
+        Copy-Item -Force $PSCommandPath $selfCopy
+    } else {
+        $downloaded = Join-Path $Work "install.ps1"
+        Get-ReleaseFile "install.ps1" $downloaded
+        Assert-Checksum "install.ps1" $downloaded $sumsPath
+        Copy-Item -Force $downloaded $selfCopy
+    }
+    New-Item -Force $UninstallKey | Out-Null
+    $size = [int]((Get-ChildItem -Recurse -File $InstallDir | Measure-Object Length -Sum).Sum / 1KB)
+    $values = @{
+        DisplayName     = "PlumbStudio"
+        DisplayVersion  = $Version
+        Publisher       = "Plumbnote"
+        DisplayIcon     = "$exe,0"
+        InstallLocation = $InstallDir
+        URLInfoAbout    = "https://github.com/$Repo"
+        UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$selfCopy`" -Uninstall -InstallDir `"$InstallDir`""
+    }
+    foreach ($k in $values.Keys) { Set-ItemProperty -Path $UninstallKey -Name $k -Value $values[$k] }
+    Set-ItemProperty -Path $UninstallKey -Name EstimatedSize -Value $size -Type DWord
+    Set-ItemProperty -Path $UninstallKey -Name NoModify -Value 1 -Type DWord
+    Set-ItemProperty -Path $UninstallKey -Name NoRepair -Value 1 -Type DWord
 
     Write-Host ""
     Write-Host "PlumbStudio $Version is installed." -ForegroundColor Green

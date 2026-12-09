@@ -8,12 +8,11 @@ means "a person marked this as posted".
 from __future__ import annotations
 
 import csv
-from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional, Dict
+from typing import Dict, List, Mapping, Optional
 
-from ._io import read_json, write_json_atomic
+from ._io import file_stamp, guard_unchanged, read_json, refuse_data_file, utc_now_iso, write_json_atomic
 from .models import DraftItem, ScheduleRecord, status_label
 
 # PlumbStudio schedules and tracks; it never posts anywhere. This is the receipt
@@ -53,36 +52,27 @@ def _plan_time(value: str, allow_past: bool) -> str:
     return normalized
 
 
-class SchedulingAdapter(ABC):
-    """Abstract base class for scheduling adapters."""
-
-    @abstractmethod
-    def schedule(self, draft: DraftItem, scheduled_for: str) -> ScheduleRecord:
-        """Schedule a draft for delivery."""
-        pass
-
-    @abstractmethod
-    def mark_delivered(self, schedule_id: str, receipt: Optional[str] = None) -> ScheduleRecord:
-        """Mark a scheduled item as delivered."""
-        pass
-
-    @abstractmethod
-    def mark_failed(self, schedule_id: str, error: str) -> ScheduleRecord:
-        """Mark a scheduled item as failed."""
-        pass
-
-    @abstractmethod
-    def deliver_due(self, as_of: Optional[str] = None) -> List[ScheduleRecord]:
-        """Deliver all due schedules."""
-        pass
-
-    @abstractmethod
-    def list_schedules(self, channel: Optional[str] = None, status: Optional[str] = None) -> List[ScheduleRecord]:
-        """List schedules with optional filters."""
-        pass
+STALE_ERROR = "Not posted: the scheduled revision is no longer approved."
 
 
-class LocalSchedulingAdapter(SchedulingAdapter):
+def schedules_path_for(workspace_path: str | Path) -> Path:
+    """The schedule file that belongs to a workspace (shared by the CLI and the app)."""
+    workspace = Path(workspace_path)
+    if workspace.name == "workspace.json":
+        return workspace.with_name("schedules.json")
+    return workspace.with_name(f"{workspace.stem}.schedules.json")
+
+
+def is_stale(record: ScheduleRecord, draft: Optional[DraftItem]) -> bool:
+    """True when the scheduled revision no longer holds an approval (revised, sent back or gone)."""
+    return (
+        draft is None
+        or draft.status not in ("approved", "scheduled", "delivered")
+        or draft.approved_revision != record.revision
+    )
+
+
+class LocalSchedulingAdapter:
     """Local JSON-backed scheduling adapter."""
 
     def __init__(self, workspace_path: Optional[str] = None):
@@ -125,6 +115,15 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         """
         self._validate_draft_approved(draft)
         scheduled_for = _plan_time(scheduled_for, allow_past)
+        open_records = [r for r in self.list_schedules(status="scheduled") if r.draft_id == draft.draft_id]
+        for record in open_records:
+            if record.revision == draft.approved_revision:
+                raise ValueError(
+                    f"Draft {draft.draft_id} v{record.revision} is already scheduled as "
+                    f"{record.schedule_id}; reschedule that instead."
+                )
+        for record in open_records:  # older revisions: superseded, never posted
+            record.status, record.error = "failed", STALE_ERROR
 
         schedule = ScheduleRecord(
             draft_id=draft.draft_id,
@@ -140,15 +139,42 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         self.save()
         return schedule
 
-    def mark_delivered(self, schedule_id: str, receipt: Optional[str] = None) -> ScheduleRecord:
-        """Mark a scheduled item as delivered."""
+    def cancel_stale(self, drafts: Mapping[str, DraftItem]) -> List[ScheduleRecord]:
+        """Fail every open schedule whose revision is no longer approved; returns them."""
+        stale = [r for r in self.list_schedules(status="scheduled") if is_stale(r, drafts.get(r.draft_id))]
+        for record in stale:
+            record.status, record.error = "failed", STALE_ERROR
+        if stale:
+            self.save()
+        return stale
+
+    def _tick_off(self, record: ScheduleRecord, draft: DraftItem, receipt: Optional[str]) -> None:
+        record.status = "delivered"
+        record.delivered_at = utc_now_iso()
+        record.receipt = receipt or MANUAL_RECEIPT
+        draft.status = "delivered"
+
+    def mark_delivered(
+        self, schedule_id: str, *, drafts: Mapping[str, DraftItem], receipt: Optional[str] = None
+    ) -> ScheduleRecord:
+        """Mark a scheduled item as posted and its draft as delivered (the caller saves the queue).
+
+        Refused when the scheduled revision is no longer approved, so a revision nobody
+        approved can never be recorded as posted.
+        """
         schedule = self.schedules.get(schedule_id)
         if not schedule:
             raise ValueError(f"Schedule {schedule_id} not found")
-
-        schedule.status = "delivered"
-        schedule.delivered_at = datetime.utcnow().isoformat() + "Z"
-        schedule.receipt = receipt or MANUAL_RECEIPT
+        if schedule.status != "scheduled":
+            raise ValueError(f"Schedule {schedule_id} is {status_label(schedule.status).lower()}, not scheduled")
+        draft = drafts.get(schedule.draft_id)
+        if is_stale(schedule, draft):
+            self.cancel_stale(drafts)
+            raise ValueError(
+                f"Schedule {schedule_id}: draft {schedule.draft_id} v{schedule.revision} is no longer "
+                "approved. Approve the current revision and schedule it again."
+            )
+        self._tick_off(schedule, draft, receipt)
         self.save()
         return schedule
 
@@ -163,27 +189,26 @@ class LocalSchedulingAdapter(SchedulingAdapter):
         self.save()
         return schedule
 
-    def deliver_due(self, as_of: Optional[str] = None) -> List[ScheduleRecord]:
-        """Mark every due schedule as posted. Nothing is sent: this only records the tick-off.
+    def deliver_due(self, as_of: Optional[str] = None, *, drafts: Mapping[str, DraftItem]) -> List[ScheduleRecord]:
+        """Mark every due, still-approved schedule as posted. Nothing is sent.
 
-        ``as_of`` is an ISO-8601 datetime (default: now). Returns the records that were marked.
+        Stale schedules (revision no longer approved) are failed first, never posted.
+        ``as_of`` is an ISO-8601 datetime (default: now). Returns the records that were marked;
+        their drafts become ``delivered`` (the caller saves the queue).
         """
         as_of_dt = datetime.now(timezone.utc) if as_of is None else parse_utc(as_of)
         if as_of_dt is None:
             raise ValueError(
                 f"Invalid date/time {as_of!r}. Use ISO-8601, for example 2026-12-01T10:00:00Z."
             )
+        self.cancel_stale(drafts)
         delivered = []
 
-        for schedule in self.schedules.values():
-            if schedule.status != "scheduled":
-                continue
+        for schedule in self.list_schedules(status="scheduled"):
             # An unreadable time (hand-edited file) is left pending, not guessed.
             scheduled_for_dt = parse_utc(schedule.scheduled_for)
             if scheduled_for_dt is not None and scheduled_for_dt <= as_of_dt:
-                schedule.status = "delivered"
-                schedule.delivered_at = datetime.utcnow().isoformat() + "Z"
-                schedule.receipt = MANUAL_RECEIPT
+                self._tick_off(schedule, drafts[schedule.draft_id], None)
                 delivered.append(schedule)
 
         if delivered:
@@ -200,23 +225,45 @@ class LocalSchedulingAdapter(SchedulingAdapter):
             result = [s for s in result if s.status == status]
         return result
 
-    def reschedule(self, schedule_id: str, new_scheduled_for: str, allow_past: bool = False) -> ScheduleRecord:
-        """Reschedule an undelivered schedule to a new ISO-8601 UTC datetime."""
+    def reschedule(
+        self,
+        schedule_id: str,
+        new_scheduled_for: str,
+        allow_past: bool = False,
+        *,
+        drafts: Mapping[str, DraftItem],
+    ) -> ScheduleRecord:
+        """Move an undelivered schedule to a new ISO-8601 UTC datetime.
+
+        Refused when the scheduled revision is no longer approved, so a failed stale
+        record cannot be brought back to life. A record revived after its revision was
+        approved again makes the draft ``scheduled`` again (the caller saves the queue).
+        """
         schedule = self.schedules.get(schedule_id)
         if not schedule:
             raise ValueError(f"Schedule {schedule_id} not found")
         if schedule.status == "delivered":
             raise ValueError(f"Schedule {schedule_id} is already delivered and cannot be rescheduled")
+        draft = drafts.get(schedule.draft_id)
+        if is_stale(schedule, draft):
+            raise ValueError(
+                f"Schedule {schedule_id}: draft {schedule.draft_id} v{schedule.revision} is no longer "
+                "approved. Approve the current revision and schedule it again."
+            )
 
+        if schedule.status != "scheduled" and draft.status == "delivered":
+            raise ValueError(f"Draft {schedule.draft_id} is already marked posted; schedule a new revision instead")
         schedule.scheduled_for = _plan_time(new_scheduled_for, allow_past)
         schedule.status = "scheduled"
         schedule.error = None
+        if draft.status == "approved":
+            draft.status = "scheduled"
         self.save()
         return schedule
 
     def export_ics(self, path: str | Path) -> Path:
         """Export schedules as an RFC 5545 iCalendar (.ics) file."""
-        target = Path(path)
+        target = refuse_data_file(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         # Bytes, not write_text: text mode on Windows would turn CRLF into CR CR LF.
         target.write_bytes(format_schedules_ics(self.list_schedules()).encode("utf-8"))
@@ -224,7 +271,7 @@ class LocalSchedulingAdapter(SchedulingAdapter):
 
     def export_csv(self, path: str | Path) -> Path:
         """Export the schedule to a CSV file (cells neutralised against formula injection)."""
-        target = Path(path)
+        target = refuse_data_file(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         fieldnames = [
             "schedule_id",
@@ -247,19 +294,26 @@ class LocalSchedulingAdapter(SchedulingAdapter):
 
     def export_json(self, path: str | Path) -> Path:
         """Export the schedule to a JSON file."""
-        target = Path(path)
+        target = refuse_data_file(path)
         write_json_atomic(target, {"schedules": [s.to_dict() for s in self.schedules.values()]})
         return target
 
+    def check_unchanged(self) -> None:
+        """Raise StaleFileError if another program changed the schedule file since it was loaded."""
+        guard_unchanged(self.workspace_path, self._stamp)
+
     def save(self) -> None:
         """Save schedules to workspace file."""
+        self.check_unchanged()
         write_json_atomic(
             self.workspace_path,
             {"schedules": {sid: schedule.to_dict() for sid, schedule in self.schedules.items()}},
         )
+        self._stamp = file_stamp(self.workspace_path)
 
     def load(self) -> None:
         """Load schedules from workspace file."""
+        self._stamp = file_stamp(self.workspace_path)
         if not self.workspace_path.exists():
             self.schedules = {}
             return

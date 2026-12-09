@@ -1,30 +1,48 @@
 """Editorial queue backed by local JSON workspace."""
 
 import difflib
-from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Dict
+from typing import Dict, List, Optional, Tuple
 
 from .models import Brief, DraftItem, Revision, ReviewNote, GuidelineCheck
-from ._io import read_json, write_json_atomic
+from ._io import file_stamp, guard_unchanged, read_json, utc_now_iso, write_json_atomic
 from .brief_store import find_saved_brief
 from .generator import run_guideline_checks
+from .scheduler import LocalSchedulingAdapter, schedules_path_for
 
 
 DEFAULT_WORKSPACE = ".plumbstudio/workspace.json"
+
+
+def default_workspace_path() -> Tuple[Path, Optional[str]]:
+    """The workspace used when none is given, plus a notice when it is the legacy one.
+
+    New default: ``~/.plumbstudio/workspace.json``, the same for every launch folder
+    (and the same file the Windows app already uses). A workspace that already exists
+    under the current folder, where versions up to 1.1 kept it, is still used.
+    """
+    local = Path(DEFAULT_WORKSPACE)
+    if local.is_file():
+        return local, f"Using the workspace in the current folder: {local.resolve()}"
+    return Path.home() / DEFAULT_WORKSPACE, None
 
 
 class EditorialQueue:
     """Editorial queue for managing draft items through review workflow."""
 
     def __init__(self, workspace_path: Optional[str] = None):
-        self.workspace_path = Path(workspace_path or DEFAULT_WORKSPACE)
+        self.workspace_path = Path(workspace_path) if workspace_path else default_workspace_path()[0]
         self.workspace_path.parent.mkdir(parents=True, exist_ok=True)
         self.drafts: Dict[str, DraftItem] = {}
+        # Set by open_workspace(): a revision then invalidates that draft's open schedules at once.
+        self.scheduler: Optional[LocalSchedulingAdapter] = None
         self.load()
 
     def enqueue(self, drafts: List[DraftItem]) -> None:
-        """Add drafts to the queue."""
+        """Add drafts to the queue. An id already in use is refused, never overwritten."""
+        for draft in drafts:
+            if draft.draft_id in self.drafts and self.drafts[draft.draft_id] is not draft:
+                raise ValueError(f"Draft id {draft.draft_id} is already in this workspace")
         for draft in drafts:
             self.drafts[draft.draft_id] = draft
         self.save()
@@ -60,6 +78,7 @@ class EditorialQueue:
         draft = self.drafts.get(draft_id)
         if not draft:
             raise ValueError(f"Draft {draft_id} not found")
+        self.check_unchanged()
 
         new_version = len(draft.revisions) + 1
 
@@ -87,7 +106,12 @@ class EditorialQueue:
         # Keep review notes for history
 
         self.save()
+        self._invalidate_schedules()
         return draft
+
+    def _invalidate_schedules(self) -> None:
+        if self.scheduler is not None:
+            self.scheduler.cancel_stale(self.drafts)
 
     @staticmethod
     def _checks_without_brief(draft: DraftItem, body: str, subject: Optional[str]) -> List[GuidelineCheck]:
@@ -113,6 +137,7 @@ class EditorialQueue:
         if not draft:
             raise ValueError(f"Draft {draft_id} not found")
 
+        self.check_unchanged()
         latest_revision = draft.latest_revision
         revision_num = latest_revision.version if latest_revision else 0
 
@@ -126,6 +151,7 @@ class EditorialQueue:
         draft.status = "changes_requested"
 
         self.save()
+        self._invalidate_schedules()
         return draft
 
     def approve(self, draft_id: str, reviewer: str, note: str = "", allow_failed: bool = False) -> DraftItem:
@@ -139,6 +165,13 @@ class EditorialQueue:
         if not latest_revision:
             raise ValueError(f"Draft {draft_id} has no revisions")
 
+        if draft.approved_revision == latest_revision.version and draft.status in (
+            "approved", "scheduled", "delivered"
+        ):
+            # Approving again would let the same copy be scheduled twice.
+            raise ValueError(
+                f"Draft {draft_id} v{latest_revision.version} is already {draft.status}; nothing to approve."
+            )
         failed = [check.rule for check in latest_revision.checks if not check.passed]
         if failed and not allow_failed:
             raise ValueError(
@@ -157,7 +190,7 @@ class EditorialQueue:
         draft.review_notes.append(review_note)
         draft.approved_revision = latest_revision.version
         draft.approved_by = reviewer
-        draft.approved_at = datetime.utcnow().isoformat() + "Z"
+        draft.approved_at = utc_now_iso()
         draft.status = "approved"
 
         self.save()
@@ -186,15 +219,29 @@ class EditorialQueue:
         )
         return "\n".join(diff_lines)
 
+    def check_unchanged(self, scheduler: Optional[LocalSchedulingAdapter] = None) -> None:
+        """Raise StaleFileError if the workspace file or its schedule file changed on disk.
+
+        Call before changing both files, so a stale copy is refused before anything is written
+        and the two files never disagree.
+        """
+        guard_unchanged(self.workspace_path, self._stamp)
+        scheduler = scheduler or self.scheduler
+        if scheduler is not None:
+            scheduler.check_unchanged()
+
     def save(self) -> None:
         """Save queue to workspace file."""
+        guard_unchanged(self.workspace_path, self._stamp)
         write_json_atomic(
             self.workspace_path,
             {"drafts": {did: draft.to_dict() for did, draft in self.drafts.items()}},
         )
+        self._stamp = file_stamp(self.workspace_path)
 
     def load(self) -> None:
         """Load queue from workspace file."""
+        self._stamp = file_stamp(self.workspace_path)
         if not self.workspace_path.exists():
             self.drafts = {}
             return
@@ -208,3 +255,14 @@ class EditorialQueue:
             raise ValueError(
                 f"{self.workspace_path} is not a PlumbStudio workspace file ({exc})."
             ) from exc
+
+
+def open_workspace(workspace_path: Optional[str] = None) -> Tuple[EditorialQueue, LocalSchedulingAdapter]:
+    """Open a workspace and its schedule file as one pair.
+
+    The CLI, the app and the demo all open workspaces this way, so a revision or a
+    change request immediately fails the draft's open schedules in every front end.
+    """
+    queue = EditorialQueue(workspace_path)
+    queue.scheduler = LocalSchedulingAdapter(str(schedules_path_for(queue.workspace_path)))
+    return queue, queue.scheduler

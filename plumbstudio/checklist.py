@@ -104,4 +104,5 @@ class ReviewChecklistStore:
         req_done = sum(1 for i in req if i.checked)
         total_done = sum(1 for i in self.items if i.checked)
         state = "Ready" if self.is_ready() else "Pending"
-        return f"Pre-publish checklist: {req_done}/{len(req)} required ({total_done}/{len(self.items)} total) · {state}"
+        # "key", not "required": the list is a reminder and does not block scheduling or posting.
+        return f"Pre-publish checklist: {req_done}/{len(req)} key items ({total_done}/{len(self.items)} total) · {state}"

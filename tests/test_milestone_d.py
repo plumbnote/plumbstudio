@@ -34,7 +34,7 @@ def test_reschedule_and_ics_export_core(tmp_path):
     scheduler = LocalSchedulingAdapter(str(tmp_path / "schedules.json"))
     rec = scheduler.schedule(draft, "2099-12-01T10:00:00Z")
 
-    updated = scheduler.reschedule(rec.schedule_id, "2099-12-05T15:30:00Z")
+    updated = scheduler.reschedule(rec.schedule_id, "2099-12-05T15:30:00Z", drafts=queue.drafts)
     assert updated.scheduled_for == "2099-12-05T15:30:00Z"
     assert updated.status == "scheduled"
 
@@ -48,9 +48,9 @@ def test_reschedule_and_ics_export_core(tmp_path):
     assert f"UID:{rec.schedule_id}@plumbstudio.plumbnote.com" in ics_text
 
     # Delivered schedule cannot be rescheduled
-    scheduler.mark_delivered(rec.schedule_id)
+    scheduler.mark_delivered(rec.schedule_id, drafts=queue.drafts)
     with pytest.raises(ValueError, match="already delivered"):
-        scheduler.reschedule(rec.schedule_id, "2099-12-06T10:00:00Z")
+        scheduler.reschedule(rec.schedule_id, "2099-12-06T10:00:00Z", drafts=queue.drafts)
 
 
 def test_preset_manager_crud_and_json_import_export(tmp_path):

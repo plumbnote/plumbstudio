@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -34,11 +35,15 @@ from plumbstudio.exporter import write_campaign_markdown
 from plumbstudio.generator import run_guideline_checks
 from plumbstudio.hygiene import apply_hygiene_fixes, validate_copy_hygiene
 from plumbstudio.models import DraftItem, GuidelineCheck, ScheduleRecord
+from plumbstudio._io import StaleFileError
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
-from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.scheduler import LocalSchedulingAdapter, normalize_utc
 from plumbstudio.ui.ab_comparator import ABVariantComparatorWidget
-from plumbstudio.models import status_label
+from plumbstudio.models import preview_text, status_label
+
+# The review log lists what happened, so actions read as past events ("Ada · approved v3").
+_REVIEW_ACTIONS = {"approve": "approved", "request_changes": "requested changes on"}
 from plumbstudio.ui.briefs import find_brief
 from plumbstudio.ui.scorecard_widget import CampaignScorecardWidget
 from plumbstudio.ui.theme import status_pill_colors
@@ -121,8 +126,10 @@ class DraftComposerWidget(QWidget):
 
         self.subject_input = QLineEdit()
         self.subject_input.setObjectName("draftSubject")
+        self.subject_input.setAccessibleName("Subject")
         self.body_input = QTextEdit()
         self.body_input.setObjectName("draftBody")
+        self.body_input.setAccessibleName("Body")
         self.body_input.setAcceptRichText(False)
         self.body_input.setTabChangesFocus(True)
         self.length_label = QLabel()
@@ -203,7 +210,7 @@ class DraftComposerWidget(QWidget):
         self.bulk_export_btn.setObjectName("draftBulkExportBtn")
         self.bulk_export_btn.setAccessibleName("Export selected drafts as Markdown")
         self.bulk_approve_btn.clicked.connect(lambda _c=False: self._bulk_approve_clicked())
-        self.bulk_reschedule_btn.clicked.connect(lambda _c=False: self.bulk_reschedule())
+        self.bulk_reschedule_btn.clicked.connect(lambda _c=False: self._bulk_reschedule_clicked())
         self.bulk_export_btn.clicked.connect(self._bulk_export_dialog)
         for button in (self.bulk_approve_btn, self.bulk_reschedule_btn, self.bulk_export_btn):
             button.setProperty("secondary", True)
@@ -429,6 +436,7 @@ class DraftComposerWidget(QWidget):
                 before,
                 self._snapshot_queue_and_schedules(),
                 self._restore_queue_and_schedules,
+                self._snapshot_queue_and_schedules,
             )
             self.refresh_queue_list()
             self.draft_updated.emit(targets[0])
@@ -451,6 +459,7 @@ class DraftComposerWidget(QWidget):
         scheduler: Optional[LocalSchedulingAdapter] = None,
     ) -> int:
         """Schedule approved or reschedule pending drafts for all selected IDs with Undo/Redo."""
+        self.bulk_skipped = 0
         sched = scheduler or self._scheduler
         if sched is None:
             return 0
@@ -472,18 +481,29 @@ class DraftComposerWidget(QWidget):
             draft = self._queue.get_draft(did)
             if not draft:
                 continue
+            # Only a live schedule of the approved revision moves; the core refuses stale ones.
             existing = [
                 s
-                for s in sched.list_schedules()
-                if s.draft_id == did and s.status != "delivered"
+                for s in sched.list_schedules(status="scheduled")
+                if s.draft_id == did and s.revision == draft.approved_revision
             ]
-            if existing:
-                sched.reschedule(existing[-1].schedule_id, target_when)
-                updated += 1
-            elif draft.status == "approved":
-                sched.schedule(draft, target_when)
-                self._queue.save()
-                updated += 1
+            try:
+                self._queue.check_unchanged(sched)
+                if existing:
+                    sched.reschedule(existing[-1].schedule_id, target_when, drafts=self._queue.drafts)
+                    self._queue.save()
+                elif draft.status == "approved":
+                    sched.schedule(draft, target_when)
+                    self._queue.save()
+                else:
+                    self.bulk_skipped += 1
+                    continue
+            except StaleFileError:
+                raise  # not "skipped": another program changed the files, so say so
+            except ValueError:
+                self.bulk_skipped += 1
+                continue
+            updated += 1
 
         if updated:
             push_snapshot(
@@ -492,12 +512,41 @@ class DraftComposerWidget(QWidget):
                 before,
                 self._snapshot_queue_and_schedules(),
                 self._restore_queue_and_schedules,
+                self._snapshot_queue_and_schedules,
             )
             self.refresh_queue_list()
             self.draft_updated.emit(targets[0])
         else:
             self._scheduler = prev_scheduler
         return updated
+
+    def _bulk_reschedule_clicked(self) -> None:
+        default = (
+            (datetime.now(timezone.utc) + timedelta(hours=2))
+            .replace(minute=0, second=0, microsecond=0)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+        when, ok = QInputDialog.getText(
+            self,
+            "Bulk schedule",
+            "Post the selected approved drafts at (UTC, ISO-8601):",
+            text=default,
+        )
+        if not ok or not when.strip():
+            return
+        try:
+            updated = self.bulk_reschedule(when=normalize_utc(when))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Bulk schedule failed", str(exc))
+            return
+        if self.bulk_skipped:
+            QMessageBox.information(
+                self,
+                "Bulk schedule",
+                f"Scheduled {updated}. Skipped {self.bulk_skipped} draft(s) that are not approved "
+                "at their current revision.",
+            )
 
     def bulk_export_markdown(
         self, path: str | Path, draft_ids: Optional[List[str]] = None
@@ -648,7 +697,7 @@ class DraftComposerWidget(QWidget):
         for draft in drafts:
             rev = draft.latest_revision
             preview = (rev.subject or rev.body) if rev else ""
-            preview = " ".join(preview.split())[:48]
+            preview = preview_text(preview, 48)
             item = QListWidgetItem(
                 f"{draft.channel} · {status_label(draft.status)}\n{preview}"
             )
@@ -734,7 +783,7 @@ class DraftComposerWidget(QWidget):
         self._loaded = self._editor_text()
         self.review_log.setText(
             "\n".join(
-                f"{note.author} · {status_label(note.action)} on v{note.revision}"
+                f"{note.author} · {_REVIEW_ACTIONS.get(note.action, note.action)} v{note.revision}"
                 + (f": {note.note}" if note.note else "")
                 for note in draft.review_notes[-3:]
             )
@@ -854,15 +903,9 @@ class DraftComposerWidget(QWidget):
         self.compliance_list.clear()
         # Failures first: the panel is short and a failed check must not need scrolling.
         for check in sorted(checks, key=lambda c: c.passed):
+            # Status comes from the check, never from its detail text (which quotes user copy).
             detail = check.detail
-            if "skipped" in detail:
-                status, key = "NOT CHECKED", "neutral"
-            elif check.passed:
-                status, key = "PASS", "pass"
-            else:
-                status, key = "FAIL", "fail"
-                # Basic core checks word a failed length check as "within limit".
-                detail = detail.replace("within limit", "exceeds limit")
+            status, key = ("PASS", "pass") if check.passed else ("FAIL", "fail")
             item = QListWidgetItem(
                 f"{status} · {check.rule.replace('_', ' ')}: {detail}"
             )
