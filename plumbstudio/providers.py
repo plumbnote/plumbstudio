@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .generator import channel_max_length
+
 # Virtual combo value used by the desktop UI for "whatever PlumbCenter saved".
 PLUMBCENTER = "plumbcenter"
 APP_ID = "plumbstudio"
@@ -44,9 +46,10 @@ _TYPE_ALIASES = {
     "glm": "zai",
 }
 
-# Catalog defaults match the PlumbCenter provider shop. Kilo's path is the
-# OpenAI-compatible gateway published by the shared catalog.
-# VERIFY: kilo chat path is {base}/chat/completions on api.kilo.ai.
+# Defaults used when PlumbCenter's providers.json does not set base_url/model.
+# Kilo is called as an OpenAI-compatible API ({base}/chat/completions). This
+# base and path have not been checked against the live service, and PlumbCenter's
+# catalog uses https://api.kilo.ai/api/gateway; a base_url in providers.json wins.
 _CATALOG: Dict[str, Dict[str, Any]] = {
     "openai": {
         "name": "OpenAI",
@@ -708,7 +711,8 @@ def _build_request(
         url = _anthropic_url(provider.base_url)
         payload = {
             "model": provider.default_model,
-            "max_tokens": 4096,  # a Blog post (4,000 characters) plus JSON must not be cut off
+            # Room for the channel's longest allowed copy plus JSON; a cut-off reply is invalid JSON.
+            "max_tokens": min(8192, channel_max_length(brief, channel) // 2 + 1024),
             "messages": [{"role": "user", "content": prompt}],
         }
         headers = {
