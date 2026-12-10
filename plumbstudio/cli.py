@@ -317,8 +317,7 @@ def cmd_queue(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
 def cmd_inspect(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
     draft = queue.get_draft(parsed.draft_id)
     if not draft:
-        print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
-        return EXIT_USAGE
+        raise ValueError(f"Draft {parsed.draft_id} not found")
 
     print(f"Draft ID: {draft.draft_id}")
     print(f"Brief ID: {draft.brief_id}")
@@ -381,8 +380,7 @@ def cmd_approve(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
 def cmd_schedule(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: LocalSchedulingAdapter) -> int:
     draft = queue.get_draft(parsed.draft_id)
     if not draft:
-        print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
-        return EXIT_USAGE
+        raise ValueError(f"Draft {parsed.draft_id} not found")
 
     queue.check_unchanged(scheduler)
     schedule = scheduler.schedule(draft, parsed.at, allow_past=parsed.allow_past)
@@ -420,8 +418,7 @@ def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Lo
         if blocked:
             return EXIT_FOUND
     else:
-        print("Either provide a schedule_id or use --all-due", file=sys.stderr)
-        return EXIT_USAGE
+        raise ValueError("Give a schedule_id or use --all-due")
     return 0
 
 
