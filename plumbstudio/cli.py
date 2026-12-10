@@ -171,7 +171,7 @@ EXIT_OK, EXIT_FOUND, EXIT_USAGE, EXIT_RUNTIME, EXIT_INTERRUPTED = 0, 1, 2, 3, 13
 def main(args: Optional[List[str]] = None) -> int:
     parser = create_parser()
     parsed = parser.parse_args(args)  # usage errors exit 2 here
-    debug = parsed.debug or os.environ.get("PLUMB_DEBUG") == "1"
+    debug = parsed.debug or os.environ.get("PLUMB_DEBUG", "") not in ("", "0")
 
     try:
         if parsed.command == "gui":

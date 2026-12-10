@@ -38,6 +38,9 @@ Prepared for the next release; not tagged or published yet.
 - `packaging/build.ps1` builds with the repo's `.venv` (or `-Python`), and the Windows installer always registers its uninstall entry, verifies a downloaded `install.ps1` against `SHA256SUMS.txt` and refuses an `http://` release base.
 
 ### Fixed
+- Pressing Generate after editing a loaded brief updates that brief in `briefs.json` instead of adding a copy with a new id.
+- Anthropic requests size `max_tokens` from the channel's character limit, so a long Blog limit is not cut off at a fixed budget.
+- `PLUMB_DEBUG` shows tracebacks when set to any value except empty or `0`, like the other Plumb apps.
 - Rescheduling a failed schedule could revive it next to a newer open schedule of the same revision, so the same copy could be marked posted twice; it is now refused.
 - `mark-posted --all-due --as-of <bad date>` wrote stale schedules as failed before rejecting the date; the date is now checked first.
 - Undo or redo of a bulk step after another program changed the schedule file could write one file and not the other; the step is now dropped and neither file is written. A bulk schedule stopped by such a change keeps an undo step for the drafts it already scheduled and says how many.
