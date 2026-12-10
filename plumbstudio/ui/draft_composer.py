@@ -467,12 +467,7 @@ class DraftComposerWidget(QWidget):
         targets = draft_ids if draft_ids is not None else self.selected_draft_ids()
         if not targets:
             return 0
-        target_when = when or (
-            (datetime.now(timezone.utc) + timedelta(hours=2))
-            .replace(microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        target_when = when or (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()  # normalised by the scheduler
 
         prev_scheduler = self._scheduler
         self._scheduler = sched
@@ -528,12 +523,8 @@ class DraftComposerWidget(QWidget):
         return updated
 
     def _bulk_reschedule_clicked(self) -> None:
-        default = (
-            (datetime.now(timezone.utc) + timedelta(hours=2))
-            .replace(minute=0, second=0, microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        in_two_hours = datetime.now(timezone.utc) + timedelta(hours=2)
+        default = normalize_utc(in_two_hours.replace(minute=0, second=0).isoformat())
         when, ok = QInputDialog.getText(
             self,
             "Bulk schedule",

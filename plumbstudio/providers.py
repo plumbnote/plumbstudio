@@ -394,7 +394,7 @@ def _try_generate(
     if parsed is None:
         raise AIUnavailable(f"{provider.id} reply had no JSON object with a body")
     body, subject = parsed
-    # After parsing, so a key hidden behind JSON escapes (sk-...) is caught too.
+    # After parsing, so a key spelled with JSON unicode escapes is caught too.
     return _redact(body, api_key), _redact(subject, api_key)
 
 
@@ -556,10 +556,6 @@ def _match_provider(providers: Dict[str, Provider], name: str) -> Optional[Provi
 
 def _is_default_token(name: str) -> bool:
     return name.strip().lower() in {PLUMBCENTER, APP_ID, "default"}
-
-
-def _resolve_api_key(provider: Provider, config_path: Path) -> Optional[str]:
-    return _find_api_key(provider, config_path)[0]
 
 
 def _find_api_key(provider: Provider, config_path: Path) -> Tuple[Optional[str], str]:
