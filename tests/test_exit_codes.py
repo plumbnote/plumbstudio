@@ -62,6 +62,12 @@ def test_2_usage_and_bad_input(tmp_path, capsys):
     assert _cli(tmp_path, "schedule", "nope", "--at", "not a date") == 2
     err = capsys.readouterr().err
     assert "cannot read brief file" in err and "Traceback" not in err
+    # Every one-line error uses the documented prefix, including not-found ids.
+    assert _cli(tmp_path, "inspect", "nope") == 2
+    assert _cli(tmp_path, "schedule", "nope", "--at", FUTURE) == 2
+    assert _cli(tmp_path, "mark-posted") == 2
+    lines = capsys.readouterr().err.strip().splitlines()
+    assert lines and all(line.startswith("plumbstudio: error:") for line in lines), lines
 
 
 def test_3_io_failure(tmp_path, monkeypatch, capsys):
