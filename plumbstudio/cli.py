@@ -27,7 +27,8 @@ def create_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "quickstart (offline, no API key):\n"
+            "quickstart (offline, no API key; demo/brief.json is in a clone of the repo,\n"
+            "or use your own brief JSON file):\n"
             "  plumbstudio generate demo/brief.json --channels Email Social\n"
             "  plumbstudio queue                                  # lists drafts and their ids\n"
             "  plumbstudio approve <draft_id> --reviewer Ada\n"
@@ -231,10 +232,10 @@ def cmd_gui(parsed: argparse.Namespace) -> int:
         from .ui.app import main as gui_main
     except ImportError as exc:
         print(
-            'PlumbStudio GUI is unavailable. Install it with: pip install "plumbstudio[gui]"',
+            f'plumbstudio: error: the desktop app is not installed ({exc}). '
+            'Install it with: pip install "plumbstudio[gui]"',
             file=sys.stderr,
         )
-        print(str(exc), file=sys.stderr)
         return EXIT_RUNTIME  # a missing dependency
     argv: List[str] = []
     workspace = getattr(parsed, "workspace", None)

@@ -137,7 +137,7 @@ def test_generate_prints_draft_ids_and_the_next_step(tmp_path, capsys):
 
 def test_help_has_a_quickstart_and_the_exit_codes():
     text = create_parser().format_help()
-    assert "quickstart (offline, no API key)" in text
+    assert "quickstart (offline, no API key" in text and "in a clone of the repo" in text
     assert "plumbstudio ai-status" in text and "130 interrupted" in text
 
 

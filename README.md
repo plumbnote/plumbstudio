@@ -131,15 +131,22 @@ plumbstudio-gui --import-brief brief.json            # start from a brief
 
 ### Exit codes
 
-The same table in every Plumb app *(unreleased; see the changelog for what changed)*:
+The same table in every Plumb app:
 
-| Code | Meaning | In PlumbStudio |
-|---|---|---|
-| 0 | Success; nothing wrong found | The command did what it says. |
-| 1 | Ran fine, and the result is negative | A rule refused the action and nothing changed: `approve` of a revision with a failed check (without `--force`) or one already approved, `schedule` of a draft that is not approved or already scheduled, `mark-posted` of a revision that is no longer approved. `mark-posted --all-due` also exits 1 when it blocked such schedules, and `ai-status` when AI is not ready. |
-| 2 | Usage, configuration or input error | Bad flags, a brief or brand file that is missing, not JSON or has wrong fields, an invalid date, an unknown draft or schedule id, a damaged workspace file, an export to an unsupported type or over a data file, a `providers.json` that `ai-status` cannot read. |
-| 3 | Runtime or environment error | A workspace file could not be written, or another program changed it since it was read; `plumbstudio gui` without the `gui` extra; an unexpected internal error. |
-| 130 | Interrupted (Ctrl+C) | |
+| Code | Meaning |
+|---|---|
+| 0 | Success; nothing wrong found |
+| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied |
+| 2 | Usage, configuration or input error (bad flags, bad config file, unreadable/invalid/empty input) |
+| 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
+| 130 | Interrupted (Ctrl-C) |
+
+In PlumbStudio *(unreleased; see the changelog for what changed)*:
+
+- **0**: the command did what it says.
+- **1**: a rule refused the action and nothing changed: `approve` of a revision with a failed check (without `--force`) or one already approved, `schedule` of a draft that is not approved or already scheduled, `mark-posted` of a revision that is no longer approved. `mark-posted --all-due` also exits 1 when it blocked such schedules, and `ai-status` when AI is not ready.
+- **2**: bad flags, a brief or brand file that is missing, not JSON or has wrong fields, an invalid date, an unknown draft or schedule id, a damaged workspace file, an export to an unsupported type or over a data file, a `providers.json` that `ai-status` cannot read.
+- **3**: a workspace file could not be written, or another program changed it since it was read; `plumbstudio gui` without the `gui` extra; an unexpected internal error.
 
 Errors are one line on stderr, `plumbstudio: error: ...`. Add `--debug` (before the command) or set `PLUMB_DEBUG=1` to also print the traceback. `plumbstudio-gui` exits 2 if the workspace file is damaged and 3 if it cannot be read.
 
