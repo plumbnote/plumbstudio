@@ -389,17 +389,19 @@ class BriefWorkspaceWidget(QWidget):
                 "Offline: drafts are built from your brief by the built-in templates. "
                 "Nothing leaves this computer."
             )
-        elif configured:
-            text = (
-                "You will be asked before the brief is sent to the selected provider. "
-                "If a request fails, that channel uses the local template."
-            )
         else:
-            text = (
-                "No providers found in ~/.plumbnote/providers.json. "
-                "Local templates will be used."
-            )
+            status = self._ai_status()
+            if status.ready:
+                text = (
+                    "You will be asked before the brief is sent to the selected provider. "
+                    "If a request fails, that channel uses the local template."
+                )
+            else:  # say exactly what is missing; generating still works offline
+                text = f"AI not ready: {status.reason}. {status.fix} Until then, local templates are used."
         self.provider_hint.setText(text)
+
+    def _ai_status(self) -> "providers.AIStatus":
+        return providers.ai_status(self.provider_combo.currentData(), self._providers_path)
 
     # -- brief <-> form ----------------------------------------------------
 
@@ -562,9 +564,10 @@ class BriefWorkspaceWidget(QWidget):
         job = {"brief": brief, "queue": self._queue, "ai": self.ai_toggle.isChecked()}
         provider = self.provider_combo.currentData()
         job["provider"] = provider
-        if not (job["ai"] and provider):
-            if job["ai"]:
-                job["failures"] = {c: "no AI provider is set up in PlumbCenter" for c in channels}
+        status = self._ai_status() if job["ai"] else None
+        if not (status and status.ready):
+            if status is not None:  # AI asked for but not set up: no consent prompt, templates
+                job["failures"] = {c: status.reason for c in channels}
             job["drafts"] = generate_drafts(brief, channels=channels)
             self._finish(job)
             return

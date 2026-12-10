@@ -230,6 +230,110 @@ class AIUnavailable(Exception):
     """Why AI copy could not be produced. The message never contains the API key."""
 
 
+@dataclass
+class AIStatus:
+    """Whether AI generation can be tried, checked offline. Never holds the key itself.
+
+    ``reason`` is one short line (also used as the per-channel fallback notice);
+    ``fix`` says what to do about it. ``config_error`` marks a providers.json
+    that exists but cannot be read or parsed.
+    """
+
+    ready: bool
+    reason: str
+    fix: str
+    config_path: Path
+    provider: Optional[str] = None
+    model: str = ""
+    host: str = ""
+    key_source: str = ""
+    config_error: bool = False
+
+
+def ai_status(provider_name: Optional[str] = None, path: Optional[str] = None) -> AIStatus:
+    """Say whether AI generation is set up, and if not, exactly what is missing.
+
+    Reads providers.json and looks the key up the same way generation does
+    (keyring, DPAPI file, environment). Nothing is sent over the network.
+    """
+    return _preflight(provider_name, path)[0]
+
+
+def _preflight(
+    provider_name: Optional[str], path: Optional[str]
+) -> Tuple[AIStatus, Optional[Provider], Optional[str]]:
+    config_path = _resolve_path(path)
+
+    def missing(reason: str, fix: str, **extra: Any) -> Tuple[AIStatus, None, None]:
+        return AIStatus(False, reason, fix, config_path, **extra), None, None
+
+    center = "Open PlumbCenter, add a provider and save its API key"
+    try:
+        exists = config_path.is_file()
+        if exists:
+            json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        detail = (exc.strerror or str(exc)) if isinstance(exc, OSError) else f"not valid JSON: {exc}"
+        return missing(
+            f"the AI provider file {config_path} cannot be read ({detail})",
+            "Fix or delete the file, then save the provider again in PlumbCenter.",
+            config_error=True,
+        )
+    if not exists:
+        return missing(
+            f"no AI provider is set up ({config_path} does not exist)",
+            f"{center}, or set PLUMBNOTE_HOME to the folder that holds providers.json.",
+        )
+
+    provider = get_provider(provider_name, path)
+    if provider is None:
+        if provider_name and not _is_default_token(provider_name):
+            return missing(
+                f"no AI provider named {provider_name!r} in {config_path}",
+                "Check the name in PlumbCenter, or leave the provider out to use the default.",
+            )
+        return missing(
+            f"no enabled AI provider in {config_path}",
+            f"{center}, or enable one that is already there.",
+        )
+    info = {"provider": provider.id, "model": provider.default_model}
+    if not provider.enabled:
+        return missing(f"AI provider {provider.id} is disabled", "Enable it in PlumbCenter.", **info)
+    if not provider.base_url or not _url_is_allowed(provider.base_url):
+        return missing(
+            f"provider {provider.id} has no usable base URL (https, or http to this machine)",
+            "Set its base URL in PlumbCenter.",
+            **info,
+        )
+    if provider.type not in SUPPORTED_TYPES:
+        return missing(
+            f"provider type {provider.type!r} is not supported",
+            f"Pick one of: {', '.join(SUPPORTED_TYPES)}.",
+            **info,
+        )
+    info["host"] = urllib.parse.urlsplit(provider.base_url).hostname or ""
+
+    api_key, source = _find_api_key(provider, config_path)
+    if provider.needs_key and not api_key:
+        env_names = _env_names(provider)
+        env_hint = f", or set {' or '.join(env_names)}" if env_names else ""
+        return missing(
+            f"no API key found for {provider.id}",
+            f"Save the key for {provider.id} in PlumbCenter (OS keyring, service "
+            f"{KEYRING_SERVICE!r}, account {provider.id!r}){env_hint}.",
+            **info,
+        )
+    status = AIStatus(
+        True,
+        f"{provider.id} is ready",
+        "",
+        config_path,
+        key_source=source if api_key else "not needed",
+        **info,
+    )
+    return status, provider, api_key
+
+
 def generate_channel_copy_ai(
     brief: Any,
     channel: str,
@@ -266,16 +370,9 @@ def _try_generate(
     provider_name: Optional[str],
     path: Optional[str],
 ) -> Tuple[str, Optional[str]]:
-    config_path = _resolve_path(path)
-    provider = get_provider(provider_name, path)
-    if provider is None:
-        raise AIUnavailable("no AI provider is set up in PlumbCenter")
-    if not provider.base_url or not _url_is_allowed(provider.base_url):
-        raise AIUnavailable(f"provider {provider.id} has no usable base URL (https, or http to this machine)")
-
-    api_key = _resolve_api_key(provider, config_path)
-    if provider.needs_key and not api_key:
-        raise AIUnavailable(f"no API key found for {provider.id}; save one in PlumbCenter")
+    status, provider, api_key = _preflight(provider_name, path)
+    if not status.ready or provider is None:
+        raise AIUnavailable(status.reason)
 
     request = _build_request(provider, brief, channel, api_key)
     if request is None:
@@ -463,21 +560,30 @@ def _is_default_token(name: str) -> bool:
 
 
 def _resolve_api_key(provider: Provider, config_path: Path) -> Optional[str]:
+    return _find_api_key(provider, config_path)[0]
+
+
+def _find_api_key(provider: Provider, config_path: Path) -> Tuple[Optional[str], str]:
+    """The key and where it came from (a label safe to show; never the key)."""
     if provider.secret == "none":
-        return None
+        return None, ""
     if provider.secret == "dpapi" or provider.dpapi_blob:
         key = _dpapi_key(provider, config_path)
         if key:
-            return key
+            return key, "Windows DPAPI"
     if provider.secret != "env":
         key = _keyring_get(KEYRING_SERVICE, provider.id)
         if key:
-            return key
+            return key, "OS keyring"
         # PlumbCenter may record "keyring" but fall back to a DPAPI file when no keyring works.
         key = _dpapi_key(provider, config_path)
         if key:
-            return key
-    return _env_key(provider)
+            return key, "Windows DPAPI"
+    for name in _env_names(provider):
+        value = os.environ.get(name)
+        if isinstance(value, str) and value.strip():
+            return value.strip(), f"environment variable {name}"
+    return None, ""
 
 
 def _dpapi_key(provider: Provider, config_path: Path) -> Optional[str]:
@@ -585,18 +691,14 @@ def _keyring_get(service: str, username: str) -> Optional[str]:
     return None
 
 
-def _env_key(provider: Provider) -> Optional[str]:
+def _env_names(provider: Provider) -> List[str]:
     names: List[str] = []
     if provider.key_env:
         names.append(provider.key_env)
     for name in _ENV_FALLBACKS.get(provider.type, ()):
         if name not in names:
             names.append(name)
-    for name in names:
-        value = os.environ.get(name)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return None
+    return names
 
 
 def _build_request(

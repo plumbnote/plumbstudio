@@ -13,6 +13,9 @@ Prepared for the next release; not tagged or published yet.
 - Exit codes follow the table shared by all Plumb apps (README, "Exit codes"): `1` a rule refused the action (failed check without `--force`, already approved, not approved, already scheduled, revision no longer approved; was `2`), `2` usage or bad input (a draft or schedule that is not found, `mark-posted` without a schedule id or `--all-due`; were `1`), `3` a file could not be written, the workspace changed on disk, `plumbstudio gui` without the `gui` extra, or an internal error (were `2` or a traceback), `130` Ctrl+C. `mark-posted --all-due` exits `1` when it blocked schedules whose revision is no longer approved. `plumbstudio-gui` exits `2`/`3` instead of `1` when the workspace cannot be opened. Errors are one line; `--debug` or `PLUMB_DEBUG=1` adds the traceback.
 
 ### Added
+- `plumbstudio ai-status [--provider NAME]` checks the AI setup offline: which `providers.json` it read, the provider and host, and where the key was found (never the key), or what is missing and how to fix it. Exit 0 ready, 1 not ready, 2 the file cannot be read. Nothing is sent.
+- `plumbstudio --help` has a short offline quickstart.
+- `plumbstudio generate` prints each draft's id, any failed checks, and the next command to run.
 - **Grounding check** (`unsupported_claims`) on every revision: figures (number plus unit), a fixed list of claim phrases and quoted passages that the brief does not contain are flagged, whether the copy came from a template, an AI provider or a person. It is lexical and does not catch paraphrased claims.
 - **Approval gate**: a revision with a failed check cannot be approved from the CLI, the API or the app without an explicit override (`approve --force`, "Approve anyway"), and the override is written into the approval note.
 - Restore keeps a `plumbstudio-before-restore-*.zip` copy of the files it replaces and asks before replacing a workspace that has drafts.
@@ -35,6 +38,7 @@ Prepared for the next release; not tagged or published yet.
 - `packaging/build.ps1` builds with the repo's `.venv` (or `-Python`), and the Windows installer always registers its uninstall entry, verifies a downloaded `install.ps1` against `SHA256SUMS.txt` and refuses an `http://` release base.
 
 ### Fixed
+- With **Use AI generation** ticked but AI not set up, the app now says what is missing (no `providers.json` at the path it used, an unreadable file, no enabled provider, or no key, naming the keyring account and environment variable) instead of always "No providers found in ~/.plumbnote/providers.json", and generates from the templates without a consent prompt. A damaged `providers.json` is reported as such rather than as "no AI provider is set up".
 - A Windows DPAPI key file is now read as `secrets/<id>.bin` (PlumbCenter's name) first and only then as the legacy `secrets/<id>.dpapi`, so a leftover old file can no longer supply a key that has since been replaced.
 - Undo or redo of a bulk approve or bulk schedule no longer rolls back drafts, revisions or schedules changed after that step; the step is dropped and the status bar says so.
 - Markdown and HTML exports mark a draft sent back with "request changes" as not approved, even though it was approved before.

@@ -15,18 +15,32 @@ from .queue import EditorialQueue, default_workspace_path, open_workspace
 from .scheduler import LocalSchedulingAdapter
 from .brief_store import store_for_workspace
 from .exporter import write_campaign_html, write_campaign_markdown
+from .providers import ai_status
 
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="plumbstudio",
-        description="PlumbStudio - A draft and approval workflow for marketing teams",
+        description=(
+            "PlumbStudio: turn a product brief into reviewed Email, Social, LinkedIn and "
+            "Blog copy, then approve, schedule and export it. Works offline; no account."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "PlumbStudio schedules approved copy and exports it; it does not publish to any "
-            "channel. 'mark-posted' only records that you posted it yourself. Exit codes "
-            "(shared by all Plumb apps): 0 success; 1 refused by a rule (failed check, not "
-            "approved, already done) or stale schedules blocked; 2 usage or bad input; "
-            "3 file, I/O or internal error; 130 interrupted."
+            "quickstart (offline, no API key):\n"
+            "  plumbstudio generate demo/brief.json --channels Email Social\n"
+            "  plumbstudio queue                                  # lists drafts and their ids\n"
+            "  plumbstudio approve <draft_id> --reviewer Ada\n"
+            "  plumbstudio schedule <draft_id> --at 2027-06-01T10:00:00Z\n"
+            "  plumbstudio export campaign.md\n"
+            "  plumbstudio ai-status                              # is AI set up? what is missing?\n"
+            "\n"
+            "PlumbStudio schedules approved copy and exports it; it does not publish to any\n"
+            "channel. 'mark-posted' only records that you posted it yourself.\n"
+            "\n"
+            "exit codes (shared by all Plumb apps): 0 success; 1 refused by a rule (failed\n"
+            "check, not approved, already done), stale schedules blocked, or AI not ready;\n"
+            "2 usage or bad input; 3 file, I/O or internal error; 130 interrupted."
         ),
     )
     parser.add_argument(
@@ -114,6 +128,19 @@ def create_parser() -> argparse.ArgumentParser:
     export_parser = subparsers.add_parser("export", help="Export the campaign or its schedule to a file")
     export_parser.add_argument("path", help="Output file: .md, .html, .ics, .csv or .json")
 
+    # ai-status command
+    ai_parser = subparsers.add_parser(
+        "ai-status",
+        help="Check the AI provider setup offline and say what is missing",
+        description=(
+            "Read PlumbCenter's providers.json and look up the API key the way the app "
+            "does (OS keyring, Windows DPAPI file, environment). Nothing is sent over the "
+            "network and the key is never shown. Exit 0 ready, 1 not ready, 2 the file "
+            "cannot be read."
+        ),
+    )
+    ai_parser.add_argument("--provider", help="Provider id or name to check (default: PlumbStudio's default)")
+
     # gui command
     gui_parser = subparsers.add_parser("gui", help="Launch the PlumbStudio native Qt 6 desktop app")
     gui_parser.add_argument("--open-campaign", help="Open a campaign workspace file or directory")
@@ -135,6 +162,8 @@ def main(args: Optional[List[str]] = None) -> int:
     try:
         if parsed.command == "gui":
             return cmd_gui(parsed)
+        if parsed.command == "ai-status":  # needs no workspace
+            return cmd_ai_status(parsed)
         return _dispatch(parsed)
     except KeyboardInterrupt:
         print("plumbstudio: interrupted", file=sys.stderr)
@@ -221,6 +250,24 @@ def cmd_gui(parsed: argparse.Namespace) -> int:
     return int(result) if isinstance(result, int) else 0
 
 
+def cmd_ai_status(parsed: argparse.Namespace) -> int:
+    status = ai_status(parsed.provider)
+    print(f"Provider file: {status.config_path}")
+    if status.ready:
+        model = f" ({status.model})" if status.model else ""
+        print(f"Provider: {status.provider}{model} at {status.host}")
+        print(f"API key: {status.key_source} (the key is never shown)")
+        print(
+            "Ready: tick 'Use AI generation' on the Brief & Brand page of the app. "
+            "It asks before anything is sent."
+        )
+        return EXIT_OK
+    print(f"Not ready: {status.reason}")
+    print(f"Fix: {status.fix}")
+    print("Offline templates work without AI: plumbstudio generate brief.json")
+    return EXIT_USAGE if status.config_error else EXIT_FOUND
+
+
 def cmd_generate(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
     brief = _read_input(load_brief, parsed.brief_path, "brief file")
 
@@ -237,9 +284,15 @@ def cmd_generate(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
         revision = draft.latest_revision
         if revision:
             subject_line = f"Subject: {revision.subject}\n" if revision.subject else ""
-            print(f"[Awaiting review] {draft.channel}")
+            print(f"[Awaiting review] {draft.channel} ({draft.draft_id})")
             print(f"{subject_line}{revision.body}")
+            failed = [check.rule for check in revision.checks if not check.passed]
+            if failed:
+                print(f"Failed checks: {', '.join(failed)} (see: plumbstudio inspect {draft.draft_id})")
+            print()
 
+    first = drafts[0].draft_id if drafts else "<draft_id>"
+    print(f"Next: plumbstudio inspect {first}, then plumbstudio approve {first} --reviewer <name>")
     return 0
 
 
