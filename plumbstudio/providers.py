@@ -175,7 +175,7 @@ def default_providers_path() -> Path:
     """Return ~/.plumbnote/providers.json, or $PLUMBNOTE_HOME/providers.json."""
     home = os.environ.get("PLUMBNOTE_HOME")
     if home:
-        return Path(home) / "providers.json"
+        return Path(home).expanduser() / "providers.json"
     return Path.home() / ".plumbnote" / "providers.json"
 
 
@@ -390,13 +390,12 @@ def _try_generate(
     text = _extract_text(provider.type, raw)
     if not text:
         raise AIUnavailable(f"{provider.id} sent no usable reply (not an API response, or an error)")
-    if api_key:
-        text = _redact(text, api_key)
     parsed = _parse_copy(text, channel)
     if parsed is None:
         raise AIUnavailable(f"{provider.id} reply had no JSON object with a body")
     body, subject = parsed
-    return body, subject
+    # After parsing, so a key hidden behind JSON escapes (sk-...) is caught too.
+    return _redact(body, api_key), _redact(subject, api_key)
 
 
 def _load_model(

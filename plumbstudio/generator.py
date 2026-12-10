@@ -163,7 +163,7 @@ _CLAIM_RE = re.compile(
     r"customers (?:say|love)|testimonials?|(?:five|5)[\s-]?stars?|rated|"
     r"twice as|(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|"
     r"sixty|seventy|eighty|ninety|hundred|thousand|million)[\s-]?(?:times|fold|percent)|"
-    r"in half|half the|(?:double|triple|quadruple)s?[\s-]+(?:your|the|its|their|our|in)|"
+    r"in half(?!\s+an?\b)|half the (?:cost|price|time|effort|work|size)|(?:double|triple|quadruple)s?[\s-]+(?:your|the|its|their|our|in)|"
     r"(?:hundreds|thousands|millions|billions) of)\b"
     r"|#[\s-]?1\b",
     re.IGNORECASE,
@@ -260,10 +260,13 @@ def find_unsupported_claims(brief: Brief, text: str) -> List[str]:
 
 
 def find_banned_terms(terms: List[str], text: str) -> List[str]:
-    """Banned terms used in ``text`` as whole words or phrases, ignoring case ("ass" is not in "class")."""
+    """Banned terms used in ``text`` as whole words or phrases, ignoring case ("ass" is not in "class").
+
+    Simple word forms count too: "guarantee" also matches "guaranteed" and "guarantees".
+    """
     return [
         term for term in terms
-        if term.strip() and re.search(rf"(?<!\w){re.escape(term.strip())}(?!\w)", text, re.IGNORECASE)
+        if term.strip() and re.search(rf"(?<!\w){re.escape(term.strip())}(?:s|es|d|ed|ing)?(?!\w)", text, re.IGNORECASE)
     ]
 
 
@@ -348,6 +351,3 @@ def run_guideline_checks(
     ))
 
     return checks
-
-
-_run_guideline_checks = run_guideline_checks

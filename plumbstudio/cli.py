@@ -12,7 +12,7 @@ from ._io import RefusedError, StaleFileError
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
 from .queue import EditorialQueue, default_workspace_path, open_workspace
-from .scheduler import LocalSchedulingAdapter
+from .scheduler import LocalSchedulingAdapter, normalize_utc
 from .brief_store import store_for_workspace
 from .exporter import write_campaign_html, write_campaign_markdown
 from .providers import ai_status
@@ -399,6 +399,8 @@ def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Lo
         queue.save()
         print(f"Marked schedule {parsed.schedule_id} as posted (recorded only; nothing was sent)")
     elif parsed.all_due:
+        if parsed.as_of is not None:
+            normalize_utc(parsed.as_of)  # a bad date is refused before anything is written
         # Fail stale schedules first so they can be reported, as the app does.
         blocked = scheduler.cancel_stale(queue.drafts)
         delivered = scheduler.deliver_due(parsed.as_of, drafts=queue.drafts)
