@@ -1,6 +1,5 @@
 """The demo must run the real engine end to end, offline, with one command."""
 
-import importlib.util
 import re
 import subprocess
 import sys
@@ -8,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import plumbstudio.scheduler
+from plumbstudio import demo
+from plumbstudio.cli import main as cli_main
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -58,10 +59,21 @@ def test_demo_still_runs_after_its_old_fixed_dates(tmp_path, monkeypatch, capsys
         def now(cls, tz=None):
             return datetime(2027, 2, 1, 12, 0, tzinfo=timezone.utc).astimezone(tz) if tz else datetime(2027, 2, 1, 12, 0)
 
-    spec = importlib.util.spec_from_file_location("demo_run", ROOT / "demo" / "run.py")
-    demo = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(demo)
     monkeypatch.setattr(demo, "datetime", Later)
     monkeypatch.setattr(plumbstudio.scheduler, "datetime", Later)
     demo.run(tmp_path)
     assert "Social: 2027-02-15T12:30:00Z [Scheduled]" in capsys.readouterr().out
+
+
+def test_plumbstudio_demo_runs_from_an_install_and_says_what_to_do_next(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)  # no clone files around: the brief ships inside the package
+    assert cli_main(["demo"]) == 0
+    out = capsys.readouterr().out
+    assert "nothing published" in out
+    assert out.rstrip().endswith("plumbstudio demo --out my-demo    # keep the workspace and the exported files")
+    assert not any(tmp_path.iterdir())  # the default run leaves nothing behind
+
+
+def test_plumbstudio_demo_open_without_out_is_a_usage_error(capsys):
+    assert cli_main(["demo", "--open"]) == 2
+    assert capsys.readouterr().err.startswith("plumbstudio: error: --open needs --out")

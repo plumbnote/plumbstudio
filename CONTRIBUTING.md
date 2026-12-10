@@ -16,14 +16,14 @@ pip install -e ".[gui,dev]"
 All pull requests must keep the end-to-end demo, core unit/CLI tests, and headless Qt 6 GUI tests passing:
 
 ```sh
-python demo/run.py
+plumbstudio demo
 QT_QPA_PLATFORM=offscreen python -m pytest -v
 ```
 
 On Windows PowerShell:
 
 ```powershell
-python demo/run.py
+plumbstudio demo
 $env:QT_QPA_PLATFORM = "offscreen"
 python -m pytest -v
 ```

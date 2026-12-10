@@ -7,7 +7,7 @@ import traceback
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__
+from . import __version__, demo
 from ._io import RefusedError, StaleFileError
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
@@ -27,9 +27,9 @@ def create_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "quickstart (offline, no API key; demo/brief.json is in a clone of the repo,\n"
-            "or use your own brief JSON file):\n"
-            "  plumbstudio generate demo/brief.json --channels Email Social\n"
+            "quickstart (offline, no account, no API key):\n"
+            "  plumbstudio demo                                   # a whole sample campaign, in a temp folder\n"
+            "  plumbstudio generate brief.json                    # drafts from your own brief\n"
             "  plumbstudio queue                                  # lists drafts and their ids\n"
             "  plumbstudio approve <draft_id> --reviewer Ada\n"
             "  plumbstudio schedule <draft_id> --at 2027-06-01T10:00:00Z\n"
@@ -142,6 +142,19 @@ def create_parser() -> argparse.ArgumentParser:
     )
     ai_parser.add_argument("--provider", help="Provider id or name to check (default: PlumbStudio's default)")
 
+    # demo command
+    demo_parser = subparsers.add_parser(
+        "demo",
+        help="Run a sample campaign end to end, offline (start here)",
+        description=(
+            "Run a bundled sample brief through the real engine: drafts, a review that "
+            "catches an invented claim, approval, a schedule, exports and a backup check. "
+            "Offline, no account, no API key; nothing is published."
+        ),
+    )
+    demo_parser.add_argument("--out", help="Keep the workspace and exports in this new or empty folder")
+    demo_parser.add_argument("--open", action="store_true", help="Then open it in the desktop app (needs --out)")
+
     # gui command
     gui_parser = subparsers.add_parser("gui", help="Launch the PlumbStudio native Qt 6 desktop app")
     gui_parser.add_argument("--open-campaign", help="Open a campaign workspace file or directory")
@@ -165,6 +178,10 @@ def main(args: Optional[List[str]] = None) -> int:
             return cmd_gui(parsed)
         if parsed.command == "ai-status":  # needs no workspace
             return cmd_ai_status(parsed)
+        if parsed.command == "demo":  # uses its own folder, never your workspace
+            if parsed.open and not parsed.out:
+                raise ValueError("--open needs --out, so the workspace still exists when the app opens it")
+            return demo.main(parsed.out, parsed.open)
         return _dispatch(parsed)
     except KeyboardInterrupt:
         print("plumbstudio: interrupted", file=sys.stderr)
@@ -205,24 +222,18 @@ def _dispatch(parsed: argparse.Namespace) -> int:
     # Same layout as the desktop app, so both open each other's workspaces.
     queue, scheduler = open_workspace(parsed.workspace)
 
-    if parsed.command == "generate":
-        return cmd_generate(parsed, queue)
-    elif parsed.command == "queue":
-        return cmd_queue(parsed, queue)
-    elif parsed.command == "inspect":
-        return cmd_inspect(parsed, queue)
-    elif parsed.command == "revise":
-        return cmd_revise(parsed, queue)
-    elif parsed.command == "request-changes":
-        return cmd_request_changes(parsed, queue)
-    elif parsed.command == "approve":
-        return cmd_approve(parsed, queue)
-    elif parsed.command == "schedule":
-        return cmd_schedule(parsed, queue, scheduler)
-    elif parsed.command in ("mark-posted", "deliver"):
-        return cmd_deliver(parsed, queue, scheduler)
-    elif parsed.command == "schedules":
+    queue_commands = {
+        "generate": cmd_generate, "queue": cmd_queue, "inspect": cmd_inspect, "revise": cmd_revise,
+        "request-changes": cmd_request_changes, "approve": cmd_approve,
+    }
+    if parsed.command in queue_commands:
+        return queue_commands[parsed.command](parsed, queue)
+    if parsed.command == "schedules":
         return cmd_schedules(parsed, scheduler)
+    if parsed.command in ("mark-posted", "deliver"):
+        return cmd_deliver(parsed, queue, scheduler)
+    if parsed.command == "schedule":
+        return cmd_schedule(parsed, queue, scheduler)
     return cmd_export(parsed, queue, scheduler)
 
 
@@ -238,14 +249,11 @@ def cmd_gui(parsed: argparse.Namespace) -> int:
         )
         return EXIT_RUNTIME  # a missing dependency
     argv: List[str] = []
-    workspace = getattr(parsed, "workspace", None)
-    if workspace:
-        argv.extend(["--workspace", workspace])
-    if getattr(parsed, "open_campaign", None):
-        argv.extend(["--open-campaign", parsed.open_campaign])
-    if getattr(parsed, "import_brief", None):
-        argv.extend(["--import-brief", parsed.import_brief])
-    if getattr(parsed, "smoke_test", False):
+    for flag, value in (("--workspace", parsed.workspace), ("--open-campaign", parsed.open_campaign),
+                        ("--import-brief", parsed.import_brief)):
+        if value:
+            argv += [flag, value]
+    if parsed.smoke_test:
         argv.append("--smoke-test")
     result = gui_main(argv)
     return int(result) if isinstance(result, int) else 0
@@ -282,15 +290,11 @@ def cmd_generate(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
     queue.enqueue(drafts)
 
     for draft in drafts:
-        revision = draft.latest_revision
-        if revision:
-            subject_line = f"Subject: {revision.subject}\n" if revision.subject else ""
-            print(f"[Awaiting review] {draft.channel} ({draft.draft_id})")
-            print(f"{subject_line}{revision.body}")
-            failed = [check.rule for check in revision.checks if not check.passed]
-            if failed:
-                print(f"Failed checks: {', '.join(failed)} (see: plumbstudio inspect {draft.draft_id})")
-            print()
+        _print_draft(draft, "Awaiting review")
+        failed = [check.rule for check in draft.latest_revision.checks if not check.passed]
+        if failed:
+            print(f"Failed checks: {', '.join(failed)} (see: plumbstudio inspect {draft.draft_id})")
+        print()
 
     first = drafts[0].draft_id if drafts else "<draft_id>"
     print(f"Next: plumbstudio inspect {first}, then plumbstudio approve {first} --reviewer <name>")
@@ -305,14 +309,18 @@ def cmd_queue(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
         return 0
 
     for draft in drafts:
-        revision = draft.latest_revision
-        if revision:
-            subject_line = f"Subject: {revision.subject}\n" if revision.subject else ""
-            print(f"[{draft.status}] {draft.channel} ({draft.draft_id})")
-            print(f"{subject_line}{revision.body}")
-            print()
-
+        _print_draft(draft, draft.status)
+        print()
     return 0
+
+
+def _print_draft(draft, label: str) -> None:
+    revision = draft.latest_revision
+    if not revision:  # a hand-edited workspace
+        return
+    subject_line = f"Subject: {revision.subject}\n" if revision.subject else ""
+    print(f"[{label}] {draft.channel} ({draft.draft_id})")
+    print(f"{subject_line}{revision.body}")
 
 
 def cmd_inspect(parsed: argparse.Namespace, queue: EditorialQueue) -> int:

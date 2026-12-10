@@ -1,6 +1,6 @@
 # PlumbStudio
 
-**Turn one product brief into consistent, reviewed copy for Email, Social, LinkedIn and Blog, then approve, schedule and export it. A free, open-source desktop app for marketers and founders that keeps every draft on your own machine.**
+**Turn one product brief into reviewed Email, Social, LinkedIn and Blog copy, then approve, schedule and export it, with every draft kept on your own machine.**
 
 [![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-6366F1?style=flat-square)](CHANGELOG.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-22C55E?style=flat-square)](LICENSE)
@@ -8,28 +8,84 @@
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?style=flat-square)
 [![CI](https://github.com/plumbnote/plumbstudio/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbstudio/actions/workflows/ci.yml)
 
-![PlumbStudio drafts and review screen](assets/screenshots/02-drafts-and-review.png)
-
 ## Install
 
-> **Release status.** The installers below install the last published release, **v1.1.0** (December 2026). This README describes `main`, which has changes that are not released yet: they are marked *(unreleased)* below and listed under [Unreleased in the changelog](CHANGELOG.md#unreleased). v1.1.0 does not have the export hardening or the approval gate described in [SECURITY.md](SECURITY.md); to use them now, install from source (see below).
-
-**Windows** (PowerShell, no admin rights needed):
+**Windows** (PowerShell, no admin rights):
 
 ```powershell
 irm https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.ps1 | iex
 ```
 
-**macOS / Linux** (needs Python 3.9+):
+**macOS / Linux** (Python 3.9+):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | sh
 ```
 
-Both installers download a pinned release (v1.1.0 by default) from [GitHub Releases](https://github.com/plumbnote/plumbstudio/releases), check its SHA-256 against the release's `SHA256SUMS.txt`, and refuse to install if it doesn't match. The checksum file comes from the same release, so it proves the download is intact, not who made it; on macOS and Linux the wheel's dependencies (PySide6, keyring) come from PyPI unpinned. Windows gets the standalone app with a Start Menu shortcut. macOS and Linux get an isolated environment with `plumbstudio` and `plumbstudio-gui` commands. Read [install.ps1](install.ps1) or [install.sh](install.sh) before running them if you like.
+**Any OS, latest `main`** (Python 3.9+ and [pipx](https://pipx.pypa.io)):
 
-<details>
-<summary>Uninstall, pick a version, or install with pip</summary>
+```sh
+pipx install "plumbstudio[gui] @ git+https://github.com/plumbnote/plumbstudio"
+```
+
+The two one-line installers install the last release, **v1.1.0**, and refuse a download whose SHA-256 does not match the release's `SHA256SUMS.txt`. The `pipx` line builds the latest code on `main` instead (no release checksum). See [more install options](#more-install-options).
+
+## First run
+
+```sh
+plumbstudio demo
+```
+
+No account, no API key, no config, no network; it takes about a second. It runs a bundled sample brief through the real engine in a temporary folder: drafts for four channels, a reviewer catching an invented claim, approval, a schedule, exports and a backup check. Part of what it prints:
+
+```text
+== 3. Review: an invented claim is caught, then fixed ==
+   v2 by Demo editor adds 'trusted by 10,000 crews' (not in the brief):
+   [FAIL] unsupported_claims: Not in the brief: 10,000 crews, trusted by. Remove it from the copy, or add the fact to the brief and generate new drafts
+...
+Done: 4 drafts approved and scheduled, nothing published (PlumbStudio has no publishing integration).
+
+Next: plumbstudio demo --out my-demo    # keep the workspace and the exported files
+```
+
+`plumbstudio demo` is new on `main` and not in v1.1.0 yet. With the one-line installers, open PlumbStudio and click **Brief & Brand → Load Sample Workspace** instead.
+
+## Next steps
+
+- Keep the sample and open it in the app: `plumbstudio demo --out my-demo --open`.
+- Use your own brief: copy [plumbstudio/demo_brief.json](plumbstudio/demo_brief.json), edit it, then run `plumbstudio generate brief.json` and `plumbstudio queue`. See [Command line](#command-line).
+- Open the desktop app: `plumbstudio-gui` (Windows: the PlumbStudio Start Menu entry).
+- Optional AI: `plumbstudio ai-status` says whether a provider is set up and what is missing. See [AI providers](#ai-providers).
+
+![PlumbStudio drafts and review screen](assets/screenshots/02-drafts-and-review.png)
+
+## Why PlumbStudio
+
+- **Review is part of the tool.** Every draft has revisions, diffs, guideline checks and an explicit approve / request-changes step before it can be scheduled. Editing a scheduled draft cancels its schedule until the new revision is approved, and only approved copy can be marked posted or exported as ready to post *(unreleased)*. PlumbStudio is a single-user local tool: it records who approved what, but it does not stop an author approving their own revision.
+- **Copy stays grounded in your brief.** The offline templates only arrange your own words. Every revision, whoever wrote it, gets a word-level check: figures (a number with its unit, so "20 users" in the brief does not cover "20% faster"), a fixed list of claim phrases (certifications, awards, rankings, guarantees, "trusted by", named analysts and press) and quoted passages are flagged unless the brief contains them. It is a safety net for a reviewer, not a fact-checker: it cannot spot a claim that is paraphrased or uses none of those words. A draft with a failed check cannot be approved unless the reviewer overrides it on purpose, and the override is recorded in the approval note.
+- **Local first.** Briefs, drafts and schedules are plain JSON files in your workspace folder. No account, no server, no telemetry.
+- **AI is optional and asks first.** Bring your own OpenAI, Anthropic, Gemini, OpenRouter, Groq, Z.ai, Ollama or Kilo key through PlumbCenter, or stay offline with the built-in templates. Before a brief is sent, the app shows which fields go to which host and waits for your yes. Keys stay in your OS keyring and are never shown or logged.
+
+### What it does not do
+
+PlumbStudio **schedules** and **exports**; it does not **publish**. There is no integration that posts to email, social networks or a CMS. You export the copy (Markdown or HTML) and the plan (`.ics` calendar, or CSV/JSON with schedule ids, times and status; no copy), post it yourself, then mark the item as posted so the plan stays accurate.
+
+## What you can do
+
+| | |
+|---|---|
+| ![Brief and brand](assets/screenshots/01-brief-and-brand.png) | **Brief & brand** (`Ctrl+1`)<br>Write the product brief once: audience, benefit, call to action, product facts. Set brand voice, banned terms and per-channel length limits, save them as reusable presets, or start from a template or a sample workspace. |
+| ![Drafts and review](assets/screenshots/02-drafts-and-review.png) | **Drafts & review** (`Ctrl+2`)<br>Generate Email, Social, LinkedIn and Blog drafts, edit them side by side, see revision diffs, readability and a live compliance checklist. Approve, request changes, or act on many drafts at once. Everything is undoable (`Ctrl+Z`). |
+| ![A/B variants](assets/screenshots/03-ab-variants.png) | **A/B variants & link hygiene**<br>Score two versions on readability, CTA, product mention and length, then promote the winner. One click upgrades `http://` links, adds missing UTM tags and trims to the channel limit. |
+| ![Schedule and checklist](assets/screenshots/04-schedule-and-checklist.png) | **Schedule** (`Ctrl+3`)<br>Plan when each approved revision goes out, run a pre-publish checklist, reschedule, mark items as posted once you have published them, and export to `.ics`, CSV or JSON. |
+
+Also included: global search (`Ctrl+F`), a command palette (`Ctrl+K`), campaign export to Markdown or HTML, workspace backup and restore as a checksummed `.zip` (`Ctrl+Shift+B` / `Ctrl+Shift+R`), dark and light themes (`Ctrl+T`), and live sync of AI providers and theme with [PlumbCenter](https://github.com/plumbnote/plumbcenter).
+
+## More install options
+
+> **Release status.** The one-line installers install the last published release, **v1.1.0** (December 2026). This README describes `main`, which has changes that are not released yet: they are marked *(unreleased)* below and listed under [Unreleased in the changelog](CHANGELOG.md#unreleased). v1.1.0 does not have the export hardening or the approval gate described in [SECURITY.md](SECURITY.md); to use them now, use the `pipx` line above or install from source (below).
+
+Both installers download a pinned release (v1.1.0 by default) from [GitHub Releases](https://github.com/plumbnote/plumbstudio/releases), check its SHA-256 against the release's `SHA256SUMS.txt`, and refuse to install if it doesn't match. The checksum file comes from the same release, so it proves the download is intact, not who made it; on macOS and Linux the wheel's dependencies (PySide6, keyring) come from PyPI unpinned. Windows gets the standalone app with a Start Menu shortcut. macOS and Linux get an isolated environment with `plumbstudio` and `plumbstudio-gui` commands. Read [install.ps1](install.ps1) or [install.sh](install.sh) before running them if you like.
 
 ```powershell
 # Windows: uninstall (or use Settings → Apps)
@@ -54,64 +110,12 @@ pip install ".[gui]"
 plumbstudio-gui
 ```
 
-</details>
-
-## Why PlumbStudio
-
-- **Review is part of the tool.** Every draft has revisions, diffs, guideline checks and an explicit approve / request-changes step before it can be scheduled. Editing a scheduled draft cancels its schedule until the new revision is approved, and only approved copy can be marked posted or exported as ready to post *(unreleased)*. PlumbStudio is a single-user local tool: it records who approved what, but it does not stop an author approving their own revision.
-- **Copy stays grounded in your brief.** The offline templates only arrange your own words. Every revision, whoever wrote it, gets a word-level check: figures (a number with its unit, so "20 users" in the brief does not cover "20% faster"), a fixed list of claim phrases (certifications, awards, rankings, guarantees, "trusted by", named analysts and press) and quoted passages are flagged unless the brief contains them. It is a safety net for a reviewer, not a fact-checker: it cannot spot a claim that is paraphrased or uses none of those words. A draft with a failed check cannot be approved unless the reviewer overrides it on purpose, and the override is recorded in the approval note.
-- **Local first.** Briefs, drafts and schedules are plain JSON files in your workspace folder. No account, no server, no telemetry.
-- **AI is optional and asks first.** Bring your own OpenAI, Anthropic, Gemini, OpenRouter, Groq, Z.ai, Ollama or Kilo key through PlumbCenter, or stay offline with the built-in templates. Before a brief is sent, the app shows which fields go to which host and waits for your yes. Keys stay in your OS keyring and are never shown or logged.
-
-### What it does not do
-
-PlumbStudio **schedules** and **exports**; it does not **publish**. There is no integration that posts to email, social networks or a CMS. You export the copy (Markdown or HTML) and the plan (`.ics` calendar, or CSV/JSON with schedule ids, times and status; no copy), post it yourself, then mark the item as posted so the plan stays accurate.
-
-## What you can do
-
-| | |
-|---|---|
-| ![Brief and brand](assets/screenshots/01-brief-and-brand.png) | **Brief & brand** (`Ctrl+1`)<br>Write the product brief once: audience, benefit, call to action, product facts. Set brand voice, banned terms and per-channel length limits, save them as reusable presets, or start from a template or a sample workspace. |
-| ![Drafts and review](assets/screenshots/02-drafts-and-review.png) | **Drafts & review** (`Ctrl+2`)<br>Generate Email, Social, LinkedIn and Blog drafts, edit them side by side, see revision diffs, readability and a live compliance checklist. Approve, request changes, or act on many drafts at once. Everything is undoable (`Ctrl+Z`). |
-| ![A/B variants](assets/screenshots/03-ab-variants.png) | **A/B variants & link hygiene**<br>Score two versions on readability, CTA, product mention and length, then promote the winner. One click upgrades `http://` links, adds missing UTM tags and trims to the channel limit. |
-| ![Schedule and checklist](assets/screenshots/04-schedule-and-checklist.png) | **Schedule** (`Ctrl+3`)<br>Plan when each approved revision goes out, run a pre-publish checklist, reschedule, mark items as posted once you have published them, and export to `.ics`, CSV or JSON. |
-
-Also included: global search (`Ctrl+F`), a command palette (`Ctrl+K`), campaign export to Markdown or HTML, workspace backup and restore as a checksummed `.zip` (`Ctrl+Shift+B` / `Ctrl+Shift+R`), dark and light themes (`Ctrl+T`), and live sync of AI providers and theme with [PlumbCenter](https://github.com/plumbnote/plumbcenter).
-
-## Try it in 30 seconds
-
-No install, no network, no API key: from a clone, one command runs a whole campaign through the real engine using only the Python standard library.
-
-```sh
-python demo/run.py
-```
-
-It loads [demo/brief.json](demo/brief.json), generates Email, Social, LinkedIn and Blog drafts, shows a reviewer catching an invented claim, approves the campaign, schedules it for the week after next, exports it and checks that a backup restores every file byte for byte *(unreleased; v1.1.0 compares the drafts only)*:
-
-```text
-== 3. Review: an invented claim is caught, then fixed ==
-   v2 by Demo editor adds 'trusted by 10,000 crews' (not in the brief):
-   [FAIL] unsupported_claims: Not in the brief: 10,000 crews, trusted by. Remove it from the copy, or add the fact to the brief and generate new drafts
-   v3 removes it:
-   [PASS] unsupported_claims: No figures or claims beyond the brief
-...
-Done: 4 drafts approved and scheduled, nothing published (PlumbStudio has no publishing integration).
-```
-
-Keep the files and open them in the app *(unreleased: `--out` and `--open`)*:
-
-```sh
-python demo/run.py --out my-demo          # workspace + campaign.md, campaign.html, schedule.ics, schedule.csv, backup.zip
-python demo/run.py --out my-demo --open   # same, then opens the workspace in the desktop app (needs the gui extra)
-```
-
-Edit [demo/brief.json](demo/brief.json) and run it again. In the app, **Brief & Brand → Load Sample Workspace** adds a clearly labelled sample campaign to explore.
-
 ## Command line
 
 The core workflow (generate, review, approve, schedule, mark posted, export) is scriptable. AI generation, rescheduling, backup and restore, presets, A/B scoring, link hygiene, search and the checklist are in the app only. `generate` makes Email and Social drafts unless you pass `--channels`.
 
 ```sh
+plumbstudio demo [--out my-demo] [--open]   # the sample campaign, see First run (unreleased)
 plumbstudio generate brief.json [--brand brand.json] [--channels Email Social LinkedIn Blog]
 plumbstudio queue [--status awaiting_review|approved|...] [--channel Email|Social|...]
 plumbstudio inspect <draft_id>
@@ -177,7 +181,8 @@ plumbstudio/          core library and CLI: models, draft generation, review que
                       hygiene and readability checks, backups, search, AI providers
 plumbstudio/ui/       the PySide6 desktop app (main window, views, theme, undo)
 tests/                pytest suite, including offscreen Qt GUI tests
-demo/                 an end-to-end demo of the real engine that runs without the GUI
+plumbstudio/demo.py   `plumbstudio demo`: the sample campaign, end to end, without the GUI
+demo/                 `python demo/run.py` (the same demo from a clone) and a test fixture
 packaging/            PyInstaller build script, icon and Windows version info
 scripts/              screenshot generator for this README
 install.ps1, install.sh   the one-line installers

@@ -22,7 +22,7 @@ Prepared for the next release; not tagged or published yet.
 - **Consent before AI**: the app names the provider host and the brief fields it will send, and waits for a yes, before the first request to a provider in a session.
 - `plumbstudio export <file>` for `.md`, `.html`, `.ics`, `.csv` and `.json`.
 - `plumbstudio mark-posted` (the old `deliver` name still works).
-- An end-to-end demo, `python demo/run.py`, that runs brief → drafts → review → approval → schedule → export → backup/restore on the real engine, offline.
+- `plumbstudio demo [--out DIR] [--open]`: the first thing to run. It takes a bundled sample brief through drafts → review → approval → schedule → export → backup/restore on the real engine, offline, in about a second, then says what to do next. It works from an install, not just a clone (`python demo/run.py` still works from a clone).
 - `dev` extra (`pip install -e ".[gui,dev]"`).
 
 ### Changed
@@ -38,6 +38,13 @@ Prepared for the next release; not tagged or published yet.
 - `packaging/build.ps1` builds with the repo's `.venv` (or `-Python`), and the Windows installer always registers its uninstall entry, verifies a downloaded `install.ps1` against `SHA256SUMS.txt` and refuses an `http://` release base.
 
 ### Fixed
+- Rescheduling a failed schedule could revive it next to a newer open schedule of the same revision, so the same copy could be marked posted twice; it is now refused.
+- `mark-posted --all-due --as-of <bad date>` wrote stale schedules as failed before rejecting the date; the date is now checked first.
+- Undo or redo of a bulk step after another program changed the schedule file could write one file and not the other; the step is now dropped and neither file is written. A bulk schedule stopped by such a change keeps an undo step for the drafts it already scheduled and says how many.
+- Exporting the campaign (or selected drafts) over a workspace data file showed an internal error instead of "Export failed".
+- `PLUMBNOTE_HOME=~/...` is expanded for `providers.json` too, so `ai-status` and AI generation find PlumbCenter's file.
+- An API key echoed by a model with JSON escapes is now redacted as well.
+- The claim check no longer flags everyday "in half an hour" or "half the team" ("cuts costs in half" and "half the cost" still need the brief), and banned terms also catch simple word forms ("guarantee" catches "guaranteed").
 - With **Use AI generation** ticked but AI not set up, the app now says what is missing (no `providers.json` at the path it used, an unreadable file, no enabled provider, or no key, naming the keyring account and environment variable) instead of always "No providers found in ~/.plumbnote/providers.json", and generates from the templates without a consent prompt. A damaged `providers.json` is reported as such rather than as "no AI provider is set up".
 - A Windows DPAPI key file is now read as `secrets/<id>.bin` (PlumbCenter's name) first and only then as the legacy `secrets/<id>.dpapi`, so a leftover old file can no longer supply a key that has since been replaced.
 - Undo or redo of a bulk approve or bulk schedule no longer rolls back drafts, revisions or schedules changed after that step; the step is dropped and the status bar says so.

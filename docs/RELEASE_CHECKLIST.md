@@ -8,7 +8,7 @@ Run through this before pushing a `vX.Y.Z` tag. The release workflow repeats the
 - [ ] README screenshots are current: `python scripts/capture_screenshots.py`.
 
 ## 2. Automated checks (local)
-- [ ] `python demo/run.py` runs the whole campaign and ends with "nothing published".
+- [ ] `plumbstudio demo` (installed from the release wheel) runs the whole campaign and ends with "nothing published".
 - [ ] `QT_QPA_PLATFORM=offscreen python -m pytest` passes.
 - [ ] `.\packaging\build.ps1 -Clean` builds `dist\PlumbStudio\PlumbStudio.exe` and its smoke test passes (run it from `pwsh`, or from Windows PowerShell without `2>&1`).
 - [ ] `python -m build && python -m twine check dist/*` passes.
