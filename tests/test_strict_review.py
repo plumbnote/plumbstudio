@@ -368,9 +368,9 @@ def test_the_contract_bin_file_wins_over_a_leftover_dpapi_file(tmp_path, monkeyp
     monkeypatch.setattr(providers, "_unprotect_dpapi", lambda blob: {b"old": "old-key", b"new": "new-key"}[blob])
     config = _provider_config(tmp_path, secret="dpapi")
     provider = providers.get_provider("groq", str(config))
-    assert providers._resolve_api_key(provider, config) == "new-key"
+    assert providers._find_api_key(provider, config)[0] == "new-key"
     (tmp_path / "secrets" / "groq.bin").unlink()  # legacy file still works on its own
-    assert providers._resolve_api_key(provider, config) == "old-key"
+    assert providers._find_api_key(provider, config)[0] == "old-key"
 
 
 def test_su12_a_dpapi_file_is_found_even_when_providers_json_says_keyring(tmp_path, monkeypatch):
@@ -385,7 +385,7 @@ def test_su12_a_dpapi_file_is_found_even_when_providers_json_says_keyring(tmp_pa
     monkeypatch.setattr(providers, "_unprotect_dpapi", lambda blob: "dpapi-key" if blob == b"blob" else None)
     config = _provider_config(tmp_path, secret="keyring")
     provider = providers.get_provider("groq", str(config))
-    assert providers._resolve_api_key(provider, config) == "dpapi-key"
+    assert providers._find_api_key(provider, config)[0] == "dpapi-key"
 
 
 def test_pst17_a_save_never_overwrites_changes_made_by_another_program(tmp_path):

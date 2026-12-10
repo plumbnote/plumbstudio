@@ -99,6 +99,15 @@ class LocalSchedulingAdapter:
                 f"does not match approved revision ({draft.approved_revision})"
             )
 
+    def _refuse_second_open(self, draft_id: str, revision: Optional[int]) -> None:
+        """One open schedule per approved revision, so the same copy is never posted twice."""
+        for record in self.list_schedules(status="scheduled"):
+            if record.draft_id == draft_id and record.revision == revision:
+                raise RefusedError(
+                    f"Draft {draft_id} v{revision} is already scheduled as "
+                    f"{record.schedule_id}; reschedule that instead."
+                )
+
     def schedule(self, draft: DraftItem, scheduled_for: str, allow_past: bool = False) -> ScheduleRecord:
         """
         Schedule an approved draft for delivery.
@@ -115,13 +124,8 @@ class LocalSchedulingAdapter:
         """
         self._validate_draft_approved(draft)
         scheduled_for = _plan_time(scheduled_for, allow_past)
+        self._refuse_second_open(draft.draft_id, draft.approved_revision)
         open_records = [r for r in self.list_schedules(status="scheduled") if r.draft_id == draft.draft_id]
-        for record in open_records:
-            if record.revision == draft.approved_revision:
-                raise RefusedError(
-                    f"Draft {draft.draft_id} v{record.revision} is already scheduled as "
-                    f"{record.schedule_id}; reschedule that instead."
-                )
         for record in open_records:  # older revisions: superseded, never posted
             record.status, record.error = "failed", STALE_ERROR
 
@@ -196,11 +200,7 @@ class LocalSchedulingAdapter:
         ``as_of`` is an ISO-8601 datetime (default: now). Returns the records that were marked;
         their drafts become ``delivered`` (the caller saves the queue).
         """
-        as_of_dt = datetime.now(timezone.utc) if as_of is None else parse_utc(as_of)
-        if as_of_dt is None:
-            raise ValueError(
-                f"Invalid date/time {as_of!r}. Use ISO-8601, for example 2026-12-01T10:00:00Z."
-            )
+        as_of_dt = datetime.now(timezone.utc) if as_of is None else parse_utc(normalize_utc(as_of))
         self.cancel_stale(drafts)
         delivered = []
 
@@ -251,8 +251,10 @@ class LocalSchedulingAdapter:
                 "approved. Approve the current revision and schedule it again."
             )
 
-        if schedule.status != "scheduled" and draft.status == "delivered":
-            raise RefusedError(f"Draft {schedule.draft_id} is already marked posted; schedule a new revision instead")
+        if schedule.status != "scheduled":
+            if draft.status == "delivered":
+                raise RefusedError(f"Draft {schedule.draft_id} is already marked posted; schedule a new revision instead")
+            self._refuse_second_open(schedule.draft_id, schedule.revision)
         schedule.scheduled_for = _plan_time(new_scheduled_for, allow_past)
         schedule.status = "scheduled"
         schedule.error = None

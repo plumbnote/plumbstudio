@@ -56,5 +56,8 @@ build-backend = "setuptools.build_meta"
 where = ["."]
 include = ["plumbstudio*"]
 
+[tool.setuptools.package-data]
+plumbstudio = ["demo_brief.json"]
+
 [tool.setuptools.package-dir]
 "" = "."

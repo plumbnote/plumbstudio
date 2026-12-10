@@ -109,8 +109,7 @@ def _generate_channel_copy(brief: Brief, channel: str) -> Tuple[str, Optional[st
         subject = None
         body = f"{audience}: {benefit} Discover {product}. {cta}"
         # Add facts only while the post still fits the channel limit.
-        limits = brief.brand.channel_max_lengths if brief.brand else {}
-        limit = limits.get("Social", 280)
+        limit = channel_max_length(brief, "Social")
         for fact in facts:
             longer = f"{body} {_sentence(fact)}"
             if len(longer) > limit:
@@ -163,7 +162,7 @@ _CLAIM_RE = re.compile(
     r"customers (?:say|love)|testimonials?|(?:five|5)[\s-]?stars?|rated|"
     r"twice as|(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|"
     r"sixty|seventy|eighty|ninety|hundred|thousand|million)[\s-]?(?:times|fold|percent)|"
-    r"in half|half the|(?:double|triple|quadruple)s?[\s-]+(?:your|the|its|their|our|in)|"
+    r"in half(?!\s+an?\b)|half the (?:cost|price|time|effort|work|size)|(?:double|triple|quadruple)s?[\s-]+(?:your|the|its|their|our|in)|"
     r"(?:hundreds|thousands|millions|billions) of)\b"
     r"|#[\s-]?1\b",
     re.IGNORECASE,
@@ -260,11 +259,20 @@ def find_unsupported_claims(brief: Brief, text: str) -> List[str]:
 
 
 def find_banned_terms(terms: List[str], text: str) -> List[str]:
-    """Banned terms used in ``text`` as whole words or phrases, ignoring case ("ass" is not in "class")."""
+    """Banned terms used in ``text`` as whole words or phrases, ignoring case ("ass" is not in "class").
+
+    Simple word forms count too: "guarantee" also matches "guaranteed" and "guarantees".
+    """
     return [
         term for term in terms
-        if term.strip() and re.search(rf"(?<!\w){re.escape(term.strip())}(?!\w)", text, re.IGNORECASE)
+        if term.strip() and re.search(rf"(?<!\w){re.escape(term.strip())}(?:s|es|d|ed|ing)?(?!\w)", text, re.IGNORECASE)
     ]
+
+
+def channel_max_length(brief: Brief, channel: str) -> int:
+    """The brand's character limit for a channel (Social 280, others 2000 by default)."""
+    limits = brief.brand.channel_max_lengths if brief.brand else {}
+    return limits.get(channel, 280 if channel == "Social" else 2000)
 
 
 def run_guideline_checks(
@@ -293,8 +301,7 @@ def run_guideline_checks(
         ))
 
     # Check 2: Channel max length
-    max_lengths = brief.brand.channel_max_lengths if brief.brand else {}
-    max_len = max_lengths.get(channel, 280 if channel == "Social" else 2000)
+    max_len = channel_max_length(brief, channel)
     total_text = f"{subject or ''} {body}".strip()
     if len(total_text) > max_len:
         checks.append(GuidelineCheck(
@@ -348,6 +355,3 @@ def run_guideline_checks(
     ))
 
     return checks
-
-
-_run_guideline_checks = run_guideline_checks

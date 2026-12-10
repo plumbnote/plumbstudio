@@ -41,7 +41,7 @@ jobs:
           pip install -e ".[gui,dev]"
 
       - name: Run the end-to-end demo (real engine, offline)
-        run: python demo/run.py
+        run: plumbstudio demo
 
       - name: Run pytest suite (including offscreen Qt 6 GUI tests)
         env:
@@ -87,6 +87,7 @@ jobs:
           # Release checksums are written on Windows; make sure CRLF lines still parse.
           awk '{ printf "%s\r\n", $0 }' release/SHA256SUMS.txt > sums.tmp && mv sums.tmp release/SHA256SUMS.txt
           sh install.sh
+          "$HOME/.local/bin/plumbstudio" demo > demo.txt && grep -q "nothing published" demo.txt  # first run works from the wheel
           test "$("$HOME/.local/bin/plumbstudio" --version)" = "plumbstudio $(python -c 'import re;print(re.search(r"^version = \"(.+)\"", open("pyproject.toml").read(), re.M).group(1))')"
           sh install.sh
           test "$(ls -d "$HOME"/.local/share/plumbstudio/venv-* | wc -l)" -eq 1

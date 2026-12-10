@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .generator import channel_max_length
+
 # Virtual combo value used by the desktop UI for "whatever PlumbCenter saved".
 PLUMBCENTER = "plumbcenter"
 APP_ID = "plumbstudio"
@@ -44,9 +46,10 @@ _TYPE_ALIASES = {
     "glm": "zai",
 }
 
-# Catalog defaults match the PlumbCenter provider shop. Kilo's path is the
-# OpenAI-compatible gateway published by the shared catalog.
-# VERIFY: kilo chat path is {base}/chat/completions on api.kilo.ai.
+# Defaults used when PlumbCenter's providers.json does not set base_url/model.
+# Kilo is called as an OpenAI-compatible API ({base}/chat/completions). This
+# base and path have not been checked against the live service, and PlumbCenter's
+# catalog uses https://api.kilo.ai/api/gateway; a base_url in providers.json wins.
 _CATALOG: Dict[str, Dict[str, Any]] = {
     "openai": {
         "name": "OpenAI",
@@ -175,7 +178,7 @@ def default_providers_path() -> Path:
     """Return ~/.plumbnote/providers.json, or $PLUMBNOTE_HOME/providers.json."""
     home = os.environ.get("PLUMBNOTE_HOME")
     if home:
-        return Path(home) / "providers.json"
+        return Path(home).expanduser() / "providers.json"
     return Path.home() / ".plumbnote" / "providers.json"
 
 
@@ -390,13 +393,12 @@ def _try_generate(
     text = _extract_text(provider.type, raw)
     if not text:
         raise AIUnavailable(f"{provider.id} sent no usable reply (not an API response, or an error)")
-    if api_key:
-        text = _redact(text, api_key)
     parsed = _parse_copy(text, channel)
     if parsed is None:
         raise AIUnavailable(f"{provider.id} reply had no JSON object with a body")
     body, subject = parsed
-    return body, subject
+    # After parsing, so a key spelled with JSON unicode escapes is caught too.
+    return _redact(body, api_key), _redact(subject, api_key)
 
 
 def _load_model(
@@ -559,10 +561,6 @@ def _is_default_token(name: str) -> bool:
     return name.strip().lower() in {PLUMBCENTER, APP_ID, "default"}
 
 
-def _resolve_api_key(provider: Provider, config_path: Path) -> Optional[str]:
-    return _find_api_key(provider, config_path)[0]
-
-
 def _find_api_key(provider: Provider, config_path: Path) -> Tuple[Optional[str], str]:
     """The key and where it came from (a label safe to show; never the key)."""
     if provider.secret == "none":
@@ -713,7 +711,8 @@ def _build_request(
         url = _anthropic_url(provider.base_url)
         payload = {
             "model": provider.default_model,
-            "max_tokens": 4096,  # a Blog post (4,000 characters) plus JSON must not be cut off
+            # Room for the channel's longest allowed copy plus JSON; a cut-off reply is invalid JSON.
+            "max_tokens": min(8192, channel_max_length(brief, channel) // 2 + 1024),
             "messages": [{"role": "user", "content": prompt}],
         }
         headers = {

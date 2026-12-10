@@ -67,6 +67,7 @@ class BriefWorkspaceWidget(QWidget):
         self._channel_checks: Dict[str, QCheckBox] = {}
         self._max_length_spins: Dict[str, QSpinBox] = {}
         self._job: Optional[dict] = None
+        self._brief_id: Optional[str] = None  # id of the brief loaded into the form
         self._ai_consent: set = set()  # providers the user agreed to send briefs to, this session
         self.last_notice = ""
 
@@ -422,7 +423,7 @@ class BriefWorkspaceWidget(QWidget):
                 ch: spin.value() for ch, spin in self._max_length_spins.items()
             },
         )
-        return Brief(
+        brief = Brief(
             product=self.product_input.text().strip(),
             audience=self.audience_input.text().strip(),
             benefit=self.benefit_input.text().strip(),
@@ -432,6 +433,10 @@ class BriefWorkspaceWidget(QWidget):
             editorial_guidelines=guidelines,
             brand=brand,
         )
+        # Keep a loaded brief's id, so Generate after an edit updates that brief, not a copy.
+        if self._brief_id:
+            brief.brief_id = self._brief_id
+        return brief
 
     def load_from_dict(self, data: dict) -> None:
         if not isinstance(data, dict):
@@ -451,6 +456,7 @@ class BriefWorkspaceWidget(QWidget):
             json.dump(self.build_brief().to_dict(), handle, indent=2)
 
     def _apply_brief(self, brief: Brief) -> None:
+        self._brief_id = brief.brief_id
         self.product_input.setText(brief.product)
         self.audience_input.setText(brief.audience)
         self.benefit_input.setText(brief.benefit)
