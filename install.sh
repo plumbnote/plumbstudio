@@ -13,16 +13,16 @@
 # checks that the installed version runs. No sudo needed.
 #
 # Settings (environment variables):
-#   PLUMBSTUDIO_VERSION       release to install (default 1.1.0)
+#   PLUMBSTUDIO_VERSION       release to install (default 1.2.0)
 #   PLUMBSTUDIO_HOME          install folder (default ~/.local/share/plumbstudio)
 #   PLUMBSTUDIO_BIN_DIR       where the launchers go (default ~/.local/bin)
-#   PLUMBSTUDIO_PYTHON        Python 3.9+ interpreter to use (default: python3)
+#   PLUMBSTUDIO_PYTHON        Python 3.11+ interpreter to use (default: python3)
 #   PLUMBSTUDIO_RELEASE_BASE  URL or local folder holding the release assets
 
 set -eu
 
 REPO="plumbnote/plumbstudio"
-VERSION="${PLUMBSTUDIO_VERSION:-1.1.0}"
+VERSION="${PLUMBSTUDIO_VERSION:-1.2.0}"
 VERSION="${VERSION#v}"
 TAG="v${VERSION}"
 RELEASE_BASE="${PLUMBSTUDIO_RELEASE_BASE:-https://github.com/${REPO}/releases/download/${TAG}}"
@@ -80,9 +80,9 @@ if [ -z "$PYTHON" ]; then
         if command -v "$candidate" >/dev/null 2>&1; then PYTHON="$candidate"; break; fi
     done
 fi
-[ -n "$PYTHON" ] || die "Python 3.9 or newer is required. Install it from https://www.python.org/downloads/ or your package manager."
-"$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' \
-    || die "$("$PYTHON" -V 2>&1) is too old: PlumbStudio needs Python 3.9 or newer."
+[ -n "$PYTHON" ] || die "Python 3.11 or newer is required. Install it from https://www.python.org/downloads/ or your package manager."
+"$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+    || die "$("$PYTHON" -V 2>&1) is too old: PlumbStudio needs Python 3.11 or newer."
 "$PYTHON" -c 'import venv, ensurepip' 2>/dev/null \
     || die "Python's venv module is missing. On Debian/Ubuntu: sudo apt install python3-venv"
 

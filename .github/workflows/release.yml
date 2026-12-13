@@ -46,7 +46,25 @@ jobs:
         shell: pwsh
         run: |
           python -m build --outdir release
-          python -m twine check release/*
+          python -m twine check --strict release/*
+
+      # Unsigned MSIX for Microsoft Store submission (the Store signs it). Not a release asset:
+      # an unsigned MSIX cannot be installed. See docs/MICROSOFT_STORE.md.
+      - name: Package unsigned MSIX for the Microsoft Store
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          python -m pip install pillow
+          python packaging/build_msix.py --out release-msix
+
+      - name: Upload MSIX for Store submission
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: plumbstudio-msix
+          path: release-msix/
 
       - name: Package Windows archive and checksums
         shell: pwsh

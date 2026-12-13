@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, python-version: "3.9" }  # 3.9 is not built for newer Ubuntu images
+          - { os: ubuntu-latest, python-version: "3.11" }
           - { os: ubuntu-latest, python-version: "3.13" }
           - { os: windows-latest, python-version: "3.11" }
           - { os: macos-latest, python-version: "3.12" }
@@ -47,6 +47,28 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -v
+
+  windows-exe:
+    name: Windows exe (MCP + skill smoke test) and MSIX
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[gui]" pyinstaller pillow
+
+      - name: Build the exe; smoke-test the GUI, `mcp` (initialize) and `skill path`
+        shell: pwsh
+        run: .\packaging\build.ps1 -Clean
+
+      - name: Package the unsigned MSIX
+        run: python packaging/build_msix.py --out release-msix
 
   install-sh:
     name: install.sh (${{ matrix.os }})

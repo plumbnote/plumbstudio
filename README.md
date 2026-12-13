@@ -2,10 +2,10 @@
 
 **Turn one product brief into reviewed Email, Social, LinkedIn and Blog copy, then approve, schedule and export it, with every draft kept on your own machine.**
 
-[![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-6366F1?style=flat-square)](CHANGELOG.md)
+[![Version 1.2.0](https://img.shields.io/badge/version-1.2.0-6366F1?style=flat-square)](CHANGELOG.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-22C55E?style=flat-square)](LICENSE)
 ![Windows · macOS · Linux](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-D5A8F4?style=flat-square)
-![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?style=flat-square)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square)
 [![CI](https://github.com/plumbnote/plumbstudio/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbstudio/actions/workflows/ci.yml)
 
 ## Install
@@ -16,19 +16,19 @@
 irm https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.ps1 | iex
 ```
 
-**macOS / Linux** (Python 3.9+):
+**macOS / Linux** (Python 3.11+):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | sh
 ```
 
-**Any OS, latest `main`** (Python 3.9+ and [pipx](https://pipx.pypa.io)):
+**Any OS, latest `main`** (Python 3.11+ and [pipx](https://pipx.pypa.io)):
 
 ```sh
 pipx install "plumbstudio[gui] @ git+https://github.com/plumbnote/plumbstudio"
 ```
 
-The two one-line installers install the last release, **v1.1.0**, and refuse a download whose SHA-256 does not match the release's `SHA256SUMS.txt`. The `pipx` line builds the latest code on `main` instead (no release checksum). See [more install options](#more-install-options).
+The two one-line installers install the release **v1.2.0** and refuse a download whose SHA-256 does not match the release's `SHA256SUMS.txt`. The `pipx` line builds the latest code on `main` instead (no release checksum). See [more install options](#more-install-options).
 
 ## First run
 
@@ -48,8 +48,6 @@ Done: 4 drafts approved and scheduled, nothing published (PlumbStudio has no pub
 Next: plumbstudio demo --out my-demo    # keep the workspace and the exported files
 ```
 
-`plumbstudio demo` is new on `main` and not in v1.1.0 yet. With the one-line installers, open PlumbStudio and click **Brief & Brand → Load Sample Workspace** instead.
-
 ## Use it from Claude, Cursor, VS Code or your terminal agent
 
 `plumbstudio mcp` is a local MCP server (stdio, no network, no extra install). Connect it once:
@@ -65,7 +63,7 @@ plumbstudio mcp setup --client opencode         # OpenCode: prints the `opencode
 plumbstudio skill install                       # the PlumbStudio skill for Claude Code
 ```
 
-`plumbstudio mcp setup` alone lists every client and changes nothing; `--print` shows a config instead of writing it. For Claude.ai or Claude Desktop, zip the folder holding the `SKILL.md` that `plumbstudio skill path` prints, and upload it as a skill.
+`plumbstudio mcp setup` alone lists every client and changes nothing; `--print` shows a config instead of writing it. For Claude.ai or Claude Desktop, zip the folder holding the `SKILL.md` that `plumbstudio skill path` prints, and upload it as a skill. The Windows app from the one-line installer has no `plumbstudio` command; it runs the same server as `PlumbStudio.exe mcp` (in a client config: `"command": "%LOCALAPPDATA%\\Programs\\PlumbStudio\\PlumbStudio.exe", "args": ["mcp"]`, with the path written out).
 
 Tools:
 
@@ -87,7 +85,7 @@ There is no tool to approve, schedule, mark posted or export: a person does that
 
 ## Why PlumbStudio
 
-- **Review is part of the tool.** Every draft has revisions, diffs, guideline checks and an explicit approve / request-changes step before it can be scheduled. Editing a scheduled draft cancels its schedule until the new revision is approved, and only approved copy can be marked posted or exported as ready to post *(unreleased)*. PlumbStudio is a single-user local tool: it records who approved what, but it does not stop an author approving their own revision.
+- **Review is part of the tool.** Every draft has revisions, diffs, guideline checks and an explicit approve / request-changes step before it can be scheduled. Editing a scheduled draft cancels its schedule until the new revision is approved, and only approved copy can be marked posted or exported as ready to post. PlumbStudio is a single-user local tool: it records who approved what, but it does not stop an author approving their own revision.
 - **Copy stays grounded in your brief.** The offline templates only arrange your own words. Every revision, whoever wrote it, gets a word-level check: figures (a number with its unit, so "20 users" in the brief does not cover "20% faster"), a fixed list of claim phrases (certifications, awards, rankings, guarantees, "trusted by", named analysts and press) and quoted passages are flagged unless the brief contains them. It is a safety net for a reviewer, not a fact-checker: it cannot spot a claim that is paraphrased or uses none of those words. A draft with a failed check cannot be approved unless the reviewer overrides it on purpose, and the override is recorded in the approval note.
 - **Local first.** Briefs, drafts and schedules are plain JSON files in your workspace folder. No account, no server, no telemetry.
 - **AI is optional and asks first.** Bring your own OpenAI, Anthropic, Gemini, OpenRouter, Groq, Z.ai, Ollama or Kilo key through PlumbCenter, or stay offline with the built-in templates. Before a brief is sent, the app shows which fields go to which host and waits for your yes. Keys stay in your OS keyring and are never shown or logged.
@@ -109,9 +107,7 @@ Also included: global search (`Ctrl+F`), a command palette (`Ctrl+K`), campaign 
 
 ## More install options
 
-> **Release status.** The one-line installers install the last published release, **v1.1.0** (December 2026). This README describes `main`, which has changes that are not released yet: they are marked *(unreleased)* below and listed under [Unreleased in the changelog](CHANGELOG.md#unreleased). v1.1.0 does not have the export hardening or the approval gate described in [SECURITY.md](SECURITY.md); to use them now, use the `pipx` line above or install from source (below).
-
-Both installers download a pinned release (v1.1.0 by default) from [GitHub Releases](https://github.com/plumbnote/plumbstudio/releases), check its SHA-256 against the release's `SHA256SUMS.txt`, and refuse to install if it doesn't match. The checksum file comes from the same release, so it proves the download is intact, not who made it; on macOS and Linux the wheel's dependencies (PySide6, keyring) come from PyPI unpinned. Windows gets the standalone app with a Start Menu shortcut. macOS and Linux get an isolated environment with `plumbstudio` and `plumbstudio-gui` commands. Read [install.ps1](install.ps1) or [install.sh](install.sh) before running them if you like.
+Both installers download a pinned release (v1.2.0 by default) from [GitHub Releases](https://github.com/plumbnote/plumbstudio/releases), check its SHA-256 against the release's `SHA256SUMS.txt`, and refuse to install if it doesn't match. The checksum file comes from the same release, so it proves the download is intact, not who made it; on macOS and Linux the wheel's dependencies (PySide6, keyring) come from PyPI unpinned. Windows gets the standalone app with a Start Menu shortcut. macOS and Linux get an isolated environment with `plumbstudio` and `plumbstudio-gui` commands. Read [install.ps1](install.ps1) or [install.sh](install.sh) before running them if you like.
 
 ```powershell
 # Windows: uninstall (or use Settings → Apps)
@@ -123,7 +119,7 @@ $env:PLUMBSTUDIO_UNINSTALL = "1"; irm https://raw.githubusercontent.com/plumbnot
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | sh -s -- --uninstall
 
 # a specific version
-curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | PLUMBSTUDIO_VERSION=1.1.0 sh
+curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | PLUMBSTUDIO_VERSION=1.2.0 sh
 ```
 
 Uninstalling leaves your workspaces and `~/.plumbnote` settings in place.
@@ -141,21 +137,21 @@ plumbstudio-gui
 The core workflow (generate, review, approve, schedule, mark posted, export) is scriptable. AI generation, rescheduling, backup and restore, presets, A/B scoring, link hygiene, search and the checklist are in the app only. `generate` makes Email and Social drafts unless you pass `--channels`.
 
 ```sh
-plumbstudio demo [--out my-demo] [--open]   # the sample campaign, see First run (unreleased)
+plumbstudio demo [--out my-demo] [--open]   # the sample campaign, see First run
 plumbstudio generate brief.json [--brand brand.json] [--channels Email Social LinkedIn Blog]
 plumbstudio queue [--status awaiting_review|approved|...] [--channel Email|Social|...]
 plumbstudio inspect <draft_id>
 plumbstudio revise <draft_id> --body "New copy" --author "copywriter" [--subject "..."] [--note "..."]
 plumbstudio request-changes <draft_id> --reviewer "reviewer" --note "Please fix..."
 plumbstudio approve <draft_id> --reviewer "reviewer" [--note "LGTM"]
-plumbstudio approve <draft_id> --reviewer "Ada"    # refuses a failed check; --force overrides and records it (unreleased)
-plumbstudio schedule <draft_id> --at "2027-06-01T10:00:00Z"   # a past time needs --allow-past (unreleased)
-plumbstudio mark-posted [<schedule_id>] [--all-due] [--as-of "2026-12-01T12:00:00Z"]   # unreleased; v1.1.0: deliver
+plumbstudio approve <draft_id> --reviewer "Ada"    # refuses a failed check; --force overrides and records it
+plumbstudio schedule <draft_id> --at "2027-06-01T10:00:00Z"   # a past time needs --allow-past
+plumbstudio mark-posted [<schedule_id>] [--all-due] [--as-of "2026-12-01T12:00:00Z"]   # 1.1.0 called it deliver (still works)
 plumbstudio schedules [--status scheduled|delivered|failed] [--channel Email|Social|...]
-plumbstudio export campaign.md        # or .html, .ics, .csv, .json (unreleased)
-plumbstudio ai-status [--provider groq]   # is AI set up, and if not, what is missing (unreleased)
-plumbstudio mcp                           # MCP server on stdio; `mcp setup` connects a client (unreleased)
-plumbstudio skill install|path            # the Claude skill (unreleased)
+plumbstudio export campaign.md        # or .html, .ics, .csv, .json
+plumbstudio ai-status [--provider groq]   # is AI set up, and if not, what is missing
+plumbstudio mcp                           # MCP server on stdio; `mcp setup` connects a client
+plumbstudio skill install|path            # the Claude skill
 
 plumbstudio-gui --workspace path/to/workspace.json   # open a workspace
 plumbstudio-gui --import-brief brief.json            # start from a brief
@@ -173,7 +169,7 @@ The same table in every Plumb app:
 | 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
 | 130 | Interrupted (Ctrl-C) |
 
-In PlumbStudio *(unreleased; see the changelog for what changed)*:
+In PlumbStudio (1.2.0 changed some codes; see the changelog):
 
 - **0**: the command did what it says.
 - **1**: a rule refused the action and nothing changed: `approve` of a revision with a failed check (without `--force`) or one already approved, `schedule` of a draft that is not approved or already scheduled, `mark-posted` of a revision that is no longer approved. `mark-posted --all-due` also exits 1 when it blocked such schedules, and `ai-status` when AI is not ready.
@@ -182,13 +178,13 @@ In PlumbStudio *(unreleased; see the changelog for what changed)*:
 
 Errors are one line on stderr, `plumbstudio: error: ...`. Add `--debug` (before the command) or set `PLUMB_DEBUG=1` to also print the traceback. `plumbstudio-gui` exits 2 if the workspace file is damaged and 3 if it cannot be read.
 
-Without `--workspace`, the CLI and the app use `~/.plumbstudio/workspace.json` *(unreleased; v1.1.0 used `.plumbstudio/` in the current folder)*. A `.plumbstudio/workspace.json` that already exists in the current folder is still used, and a notice says so. If another program (the CLI, a second window) changed `workspace.json` or `schedules.json` after the app opened it, saving is refused with "changed by another program" so neither copy is lost: copy any text you were typing, reload with F5 (or run the CLI command again) and redo the change. `mark-posted` only records that you posted the copy yourself; nothing is sent. The stored status key for that is `delivered` (kept so existing workspaces and scripts still work, as is the old `deliver` command name).
+Without `--workspace`, the CLI and the app use `~/.plumbstudio/workspace.json` *(1.1.0 used `.plumbstudio/` in the current folder)*. A `.plumbstudio/workspace.json` that already exists in the current folder is still used, and a notice says so. If another program (the CLI, a second window) changed `workspace.json` or `schedules.json` after the app opened it, saving is refused with "changed by another program" so neither copy is lost: copy any text you were typing, reload with F5 (or run the CLI command again) and redo the change. `mark-posted` only records that you posted the copy yourself; nothing is sent. The stored status key for that is `delivered` (kept so existing workspaces and scripts still work, as is the old `deliver` command name).
 
 ## AI providers
 
-AI generation is off by default. With **Use AI generation** ticked, PlumbStudio reads `~/.plumbnote/providers.json`, the shared file [PlumbCenter](https://github.com/plumbnote/plumbcenter) manages, and resolves keys from the OS keyring, Windows DPAPI or environment variables. Before the first request to a provider in a session it asks for your consent and lists what is sent: the product brief, product facts, audience notes, brand voice, editorial guidelines and banned terms. The request tells the model to use only those facts, and the result goes through the same grounding check as any other revision. If no provider is set up, a key is missing, the provider returns an error or you're offline, that channel uses the local template, the draft is labelled accordingly and the notice says why (for example "HTTP 401") *(the reason is unreleased)*.
+AI generation is off by default. With **Use AI generation** ticked, PlumbStudio reads `~/.plumbnote/providers.json`, the shared file [PlumbCenter](https://github.com/plumbnote/plumbcenter) manages, and resolves keys from the OS keyring, Windows DPAPI or environment variables. Before the first request to a provider in a session it asks for your consent and lists what is sent: the product brief, product facts, audience notes, brand voice, editorial guidelines and banned terms. The request tells the model to use only those facts, and the result goes through the same grounding check as any other revision. If no provider is set up, a key is missing, the provider returns an error or you're offline, that channel uses the local template, the draft is labelled accordingly and the notice says why (for example "HTTP 401").
 
-To see whether AI is ready without sending anything, run `plumbstudio ai-status` *(unreleased)*. It reads `providers.json`, looks the key up the same way the app does, and prints the provider, its host and where the key was found (never the key), or exactly what is missing and how to fix it (exit 0 ready, 1 not ready, 2 unreadable file). The app shows the same reason under **Use AI generation**, and when AI is not ready it generates from the templates without asking to send anything.
+To see whether AI is ready without sending anything, run `plumbstudio ai-status`. It reads `providers.json`, looks the key up the same way the app does, and prints the provider, its host and where the key was found (never the key), or exactly what is missing and how to fix it (exit 0 ready, 1 not ready, 2 unreadable file). The app shows the same reason under **Use AI generation**, and when AI is not ready it generates from the templates without asking to send anything.
 
 ## Configuration
 

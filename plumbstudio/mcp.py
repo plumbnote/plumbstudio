@@ -289,9 +289,14 @@ _NAMES = {"claude-desktop": "Claude Desktop", "cursor": "Cursor", "claude-code":
           "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode"}
 
 
+def _args() -> List[str]:
+    # The standalone exe runs `PlumbStudio.exe mcp`; an install runs `python -m plumbstudio mcp`.
+    return ["mcp"] if getattr(sys, "frozen", False) else ["-m", MODULE, "mcp"]
+
+
 def server_entry() -> Dict[str, Any]:
-    # Absolute Python: clients start servers without the shell's PATH.
-    return {"command": sys.executable, "args": ["-m", MODULE, "mcp"]}
+    # Absolute path: clients start servers without the shell's PATH.
+    return {"command": sys.executable, "args": _args()}
 
 
 def config_path(client: str) -> Path:
@@ -309,7 +314,7 @@ def config_path(client: str) -> Path:
 
 def _command_line(prefix: str) -> str:
     python = f'"{sys.executable}"' if " " in sys.executable else sys.executable
-    return f"{prefix} {APP} -- {python} -m {MODULE} mcp"
+    return f"{prefix} {APP} -- {python} {' '.join(_args())}"
 
 
 def _printed(client: str) -> str:
