@@ -282,3 +282,32 @@ def test_action_yml_runs_the_report():
     action = (REPO / "action.yml").read_text(encoding="utf-8")
     for needle in ("report --format all", "GITHUB_STEP_SUMMARY", "scripts/action_comment.py", "default: plumbstudio\n"):
         assert needle in action
+
+
+# -- the docs website -----------------------------------------------------------------------------
+
+
+def test_site_builds_with_working_internal_links(tmp_path):
+    pytest.importorskip("markdown")
+    import importlib.util
+    import re
+
+    spec = importlib.util.spec_from_file_location("build_site", REPO / "scripts" / "build_site.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    pages = module.build(tmp_path / "site")
+    assert "index.html" in pages and "blog/index.html" in pages and "BENCHMARK.html" in pages
+    assert any(p.startswith("blog/2026-12-13") for p in pages)
+    for page in pages:
+        text = (tmp_path / "site" / page).read_text(encoding="utf-8")
+        for href in re.findall(r'href="([^"#]+)', text):
+            if not re.match(r"^[a-z]+:", href):
+                assert (tmp_path / "site" / page).parent.joinpath(href).resolve().exists(), (page, href)
+
+
+def test_benchmark_page_comes_from_a_recorded_run():
+    data = json.loads((REPO / "docs" / "benchmark" / "results.json").read_text(encoding="utf-8"))
+    page = (REPO / "docs" / "BENCHMARK.md").read_text(encoding="utf-8")
+    for name, result in data["results"].items():
+        assert f"| {name} | {result['median_ms']:.2f} ms |" in page
+    assert data["machine"]["cpu"] in page

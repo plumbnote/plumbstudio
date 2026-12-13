@@ -10,6 +10,8 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square)
 [![CI](https://github.com/plumbnote/plumbstudio/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbstudio/actions/workflows/ci.yml)
 
+**[Docs website](https://plumbnote.github.io/plumbstudio/)** · [Quickstart](docs/QUICKSTART.md) · [Connect your agent](docs/CONNECT_YOUR_AGENT.md) · [Claude Code plugin](#claude-code-plugin) · [GitHub Action](#github-action) · [Examples](examples/) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Blog](docs/blog/)
+
 ## Install
 
 **Windows** (PowerShell, no admin rights):
@@ -65,6 +67,18 @@ plumbstudio mcp setup --client opencode         # OpenCode: prints the `opencode
 plumbstudio skill install                       # the PlumbStudio skill for Claude Code
 ```
 
+Step by step for every client, and what the server can and cannot do: [docs/CONNECT_YOUR_AGENT.md](docs/CONNECT_YOUR_AGENT.md).
+
+### Claude Code plugin
+
+The plugin bundles the MCP server and the skill. In Claude Code (2.1.275 or later), one step:
+
+```text
+/plugin install plumbstudio --marketplace plumbnote/plumbstudio
+```
+
+Or from a terminal: `claude plugin marketplace add plumbnote/plumbstudio`, then `claude plugin install plumbstudio@plumbstudio`. It starts the server with `uvx plumbstudio mcp`, so [uv](https://docs.astral.sh/uv/) must be installed. The plugin is in [plugins/plumbstudio](plugins/plumbstudio).
+
 `plumbstudio mcp setup` alone lists every client and changes nothing; `--print` shows a config instead of writing it. For Claude.ai or Claude Desktop, zip the folder holding the `SKILL.md` that `plumbstudio skill path` prints, and upload it as a skill. The Windows app from the one-line installer has no `plumbstudio` command; it runs the same server as `PlumbStudio.exe mcp` (in a client config: `"command": "%LOCALAPPDATA%\\Programs\\PlumbStudio\\PlumbStudio.exe", "args": ["mcp"]`, with the path written out).
 
 Tools:
@@ -73,6 +87,9 @@ Tools:
 - `generate_drafts`: writes template drafts (never an AI provider) into the workspace folder you name, awaiting review.
 - `list_queue`: the drafts in a workspace, with id, channel, status and text.
 - `show_draft`: one draft's revisions, check results and review notes.
+- `get_reference`: the brief and brand JSON Schemas, an example brief, what each check does, and the step-by-step guide.
+
+The server also offers the same reference as resources (`plumbstudio://docs/guide`, `docs/checks`, `docs/workflow`, `schema/brief`, `schema/brand`, `examples/brief`), three prompts (`draft_campaign`, `review_copy`, `write_brief`) and `instructions` in its `initialize` reply. It is listed on the MCP Registry as `io.github.plumbnote/plumbstudio` from the next release ([server.json](server.json)).
 
 There is no tool to approve, schedule, mark posted or export: a person does that in PlumbStudio. ChatGPT and Grok only connect to MCP servers on the internet, which PlumbStudio does not offer, and there is no official Grok terminal agent to set up.
 
@@ -81,6 +98,8 @@ There is no tool to approve, schedule, mark posted or export: a person does that
 - Keep the sample and open it in the app: `plumbstudio demo --out my-demo --open`.
 - Use your own brief: copy [plumbstudio/demo_brief.json](plumbstudio/demo_brief.json), edit it, then run `plumbstudio generate brief.json` and `plumbstudio queue`. See [Command line](#command-line).
 - Open the desktop app: `plumbstudio-gui` (Windows: the PlumbStudio Start Menu entry).
+- Take the guided tours: press `?` in the app (Help > Guide and tours), or run `plumbstudio guide`.
+- Try the [examples](examples/): one brief to four channels, an invented claim caught, brand rules, an MCP client.
 - Optional AI: `plumbstudio ai-status` says whether a provider is set up and what is missing. See [AI providers](#ai-providers).
 
 ![PlumbStudio drafts and review screen](assets/screenshots/02-drafts-and-review.png)
@@ -89,7 +108,7 @@ There is no tool to approve, schedule, mark posted or export: a person does that
 
 - **Review is part of the tool.** Every draft has revisions, diffs, guideline checks and an explicit approve / request-changes step before it can be scheduled. Editing a scheduled draft cancels its schedule until the new revision is approved, and only approved copy can be marked posted or exported as ready to post. PlumbStudio is a single-user local tool: it records who approved what, but it does not stop an author approving their own revision.
 - **Copy stays grounded in your brief.** The offline templates only arrange your own words. Every revision, whoever wrote it, gets a word-level check: figures (a number with its unit, so "20 users" in the brief does not cover "20% faster"), a fixed list of claim phrases (certifications, awards, rankings, guarantees, "trusted by", named analysts and press) and quoted passages are flagged unless the brief contains them. It is a safety net for a reviewer, not a fact-checker: it cannot spot a claim that is paraphrased or uses none of those words. A draft with a failed check cannot be approved unless the reviewer overrides it on purpose, and the override is recorded in the approval note.
-- **Local first.** Briefs, drafts and schedules are plain JSON files in your workspace folder. No account, no server, no telemetry.
+- **Local first.** Briefs, drafts and schedules are plain JSON files in your workspace folder. No account, no server, no telemetry. The desktop app asks GitHub whether a newer release is out when it starts (turn it off under Help, or set `PLUMBSTUDIO_NO_UPDATE_CHECK=1`); [docs/PRIVACY.md](docs/PRIVACY.md) lists every network request.
 - **AI is optional and asks first.** Bring your own OpenAI, Anthropic, Gemini, OpenRouter, Groq, Z.ai, Ollama or Kilo key through PlumbCenter, or stay offline with the built-in templates. Before a brief is sent, the app shows which fields go to which host and waits for your yes. Keys stay in your OS keyring and are never shown or logged.
 
 ### What it does not do
@@ -151,6 +170,9 @@ plumbstudio schedule <draft_id> --at "2027-06-01T10:00:00Z"   # a past time need
 plumbstudio mark-posted [<schedule_id>] [--all-due] [--as-of "2026-12-01T12:00:00Z"]   # 1.1.0 called it deliver (still works)
 plumbstudio schedules [--status scheduled|delivered|failed] [--channel Email|Social|...]
 plumbstudio export campaign.md        # or .html, .ics, .csv, .json
+plumbstudio report [--format markdown|json|html|junit|all] [--out PATH]   # every draft's checks; exit 1 if one failed
+plumbstudio guide [brief|review|schedule|settings]   # step-by-step tours, the same as ? in the app
+plumbstudio update-check                  # is a newer release out? (one GitHub API request)
 plumbstudio ai-status [--provider groq]   # is AI set up, and if not, what is missing
 plumbstudio mcp                           # MCP server on stdio; `mcp setup` connects a client
 plumbstudio skill install|path            # the Claude skill
@@ -182,6 +204,28 @@ Errors are one line on stderr, `plumbstudio: error: ...`. Add `--debug` (before 
 
 Without `--workspace`, the CLI and the app use `~/.plumbstudio/workspace.json` *(1.1.0 used `.plumbstudio/` in the current folder)*. A `.plumbstudio/workspace.json` that already exists in the current folder is still used, and a notice says so. If another program (the CLI, a second window) changed `workspace.json` or `schedules.json` after the app opened it, saving is refused with "changed by another program" so neither copy is lost: copy any text you were typing, reload with F5 (or run the CLI command again) and redo the change. `mark-posted` only records that you posted the copy yourself; nothing is sent. The stored status key for that is `delivered` (kept so existing workspaces and scripts still work, as is the old `deliver` command name).
 
+### Reports
+
+`plumbstudio report` writes the review state of a workspace (every draft's status, the checks on its latest revision, and every schedule) as Markdown, JSON, self-contained HTML or JUnit XML; `--format all --out reports/` writes all four. It exits 1 when a check failed, so CI can gate on it. See [docs/REPORTS_AND_CI.md](docs/REPORTS_AND_CI.md).
+
+### GitHub Action
+
+[action.yml](action.yml) installs PlumbStudio from PyPI, generates drafts from a brief (or reads a workspace you commit), writes the report to the job summary, uploads it, optionally comments on the pull request, and fails the job when a check failed. It never calls an AI provider.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write          # for the comment
+steps:
+  - uses: actions/checkout@v4
+  - uses: plumbnote/plumbstudio@main   # pin a release tag or commit once one includes action.yml
+    with:
+      brief: briefs/launch.json
+      package: "plumbstudio @ git+https://github.com/plumbnote/plumbstudio"   # until the next release (1.2.0 has no `report`)
+```
+
+Every input and output: [docs/REPORTS_AND_CI.md](docs/REPORTS_AND_CI.md). This repository runs it on every pull request: [.github/workflows/action.yml](.github/workflows/action.yml).
+
 ## AI providers
 
 AI generation is off by default. With **Use AI generation** ticked, PlumbStudio reads `~/.plumbnote/providers.json`, the shared file [PlumbCenter](https://github.com/plumbnote/plumbcenter) manages, and resolves keys from the OS keyring, Windows DPAPI or environment variables. Before the first request to a provider in a session it asks for your consent and lists what is sent: the product brief, product facts, audience notes, brand voice, editorial guidelines and banned terms. The request tells the model to use only those facts, and the result goes through the same grounding check as any other revision. If no provider is set up, a key is missing, the provider returns an error or you're offline, that channel uses the local template, the draft is labelled accordingly and the notice says why (for example "HTTP 401").
@@ -195,6 +239,7 @@ PlumbStudio needs no configuration to run. These environment variables are optio
 | Variable | What it does |
 | --- | --- |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ZAI_API_KEY`, `KILO_API_KEY`, `OLLAMA_API_KEY` | API key for that AI provider, used when the key isn't in the OS keyring |
+| `PLUMBSTUDIO_NO_UPDATE_CHECK` | Set to `1` to turn off the desktop app's check for a newer release (also under Help) |
 | `PLUMBNOTE_HOME` | Folder holding `providers.json` and the shared `settings.json` (default `~/.plumbnote`; honoured for `settings.json` from the next release) |
 | `PLUMBSTUDIO_VERSION`, `PLUMBSTUDIO_HOME`, `PLUMBSTUDIO_BIN_DIR`, `PLUMBSTUDIO_PYTHON`, `PLUMBSTUDIO_INSTALL_DIR`, `PLUMBSTUDIO_RELEASE_BASE` | Installer settings; see the comments at the top of [install.sh](install.sh) and [install.ps1](install.ps1) |
 
@@ -209,14 +254,19 @@ plumbstudio/ui/       the PySide6 desktop app (main window, views, theme, undo)
 tests/                pytest suite, including offscreen Qt GUI tests
 plumbstudio/demo.py   `plumbstudio demo`: the sample campaign, end to end, without the GUI
 demo/                 `python demo/run.py` (the same demo from a clone) and a test fixture
+docs/                 guides, privacy, benchmark and the blog; the docs website is built from it
+examples/             runnable examples, each with a README and the command to run
+plugins/plumbstudio/  the Claude Code plugin (MCP server + skill); .claude-plugin/ is its marketplace
+action.yml            the GitHub Action; scripts/action_comment.py posts its PR comment
+server.json           the MCP Registry listing
 packaging/            PyInstaller build script, icon and Windows version info
-scripts/              screenshot generator for this README
+scripts/              README screenshots, benchmark.py, build_site.py (docs website)
 install.ps1, install.sh   the one-line installers
 ```
 
 ## Contributing
 
-Issues and pull requests are welcome. Read the [contributing guide](CONTRIBUTING.md) first; report security problems privately as described in [SECURITY.md](SECURITY.md).
+Issues and pull requests are welcome. Read the [contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md) first; report security problems privately as described in [SECURITY.md](SECURITY.md). Help: [SUPPORT.md](SUPPORT.md). Plans: [ROADMAP.md](ROADMAP.md).
 
 ## Development
 

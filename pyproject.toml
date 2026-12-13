@@ -38,6 +38,7 @@ gui = [
 ]
 dev = [
     "pytest>=7",
+    "markdown>=3.5",  # scripts/build_site.py (the docs website)
 ]
 
 [project.scripts]
