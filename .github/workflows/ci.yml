@@ -35,10 +35,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
 
-      # plumbnote-common 0.2 (design system) is not on PyPI yet: install it from GitHub first.
-      # TODO: pin plumbnote-common[qt]==0.2.0 from PyPI here once it is published.
-      - name: Install plumbnote-common
-        run: python -m pip install "plumbnote-common[qt] @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -62,10 +58,6 @@ jobs:
         with:
           python-version: "3.11"
 
-      # plumbnote-common 0.2 (design system) is not on PyPI yet: install it from GitHub first.
-      # TODO: pin plumbnote-common[qt]==0.2.0 from PyPI here once it is published.
-      - name: Install plumbnote-common
-        run: python -m pip install "plumbnote-common[qt] @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
       - name: Install build tools
         run: |
           python -m pip install --upgrade pip
@@ -106,9 +98,6 @@ jobs:
         run: |
           python -m pip install build
           python -m build --wheel --outdir release
-          # plumbnote-common 0.2 (design system) is not on PyPI yet: build its wheel for install.sh's pip.
-          # TODO: drop this and PIP_FIND_LINKS once plumbnote-common[qt]==0.2.0 is on PyPI.
-          python -m pip wheel --no-deps --wheel-dir common-wheels "plumbnote-common @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
           cd release
           if command -v sha256sum >/dev/null; then sha256sum *.whl > SHA256SUMS.txt; else shasum -a 256 *.whl > SHA256SUMS.txt; fi
           cat SHA256SUMS.txt
@@ -116,7 +105,6 @@ jobs:
       - name: Install, verify, reinstall, uninstall
         env:
           PLUMBSTUDIO_RELEASE_BASE: ${{ github.workspace }}/release
-          PIP_FIND_LINKS: ${{ github.workspace }}/common-wheels
         run: |
           # Release checksums are written on Windows; make sure CRLF lines still parse.
           awk '{ printf "%s\r\n", $0 }' release/SHA256SUMS.txt > sums.tmp && mv sums.tmp release/SHA256SUMS.txt
@@ -132,7 +120,6 @@ jobs:
       - name: A tampered download is refused
         env:
           PLUMBSTUDIO_RELEASE_BASE: ${{ github.workspace }}/release
-          PIP_FIND_LINKS: ${{ github.workspace }}/common-wheels
         run: |
           printf 'x' >> release/*.whl
           if sh install.sh; then echo "installer accepted a bad checksum"; exit 1; fi

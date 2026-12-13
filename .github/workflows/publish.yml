@@ -45,10 +45,6 @@ jobs:
           [ "$(git rev-list -n 1 "$TAG")" = "$SHA" ] || { echo "tag $TAG does not point at $SHA"; exit 1; }
           version="$(python -c 'import plumbstudio; print(plumbstudio.__version__)')"
           [ "v$version" = "$TAG" ] || { echo "Tag $TAG does not match plumbstudio.__version__ v$version"; exit 1; }
-      # plumbnote-common 0.2 (design system) is not on PyPI yet: install it from GitHub first.
-      # TODO: pin plumbnote-common[qt]==0.2.0 from PyPI here once it is published.
-      - name: Install plumbnote-common
-        run: python -m pip install "plumbnote-common[qt] @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
       - name: Install (Qt offscreen libraries for the GUI tests)
         run: |
           sudo apt-get update
