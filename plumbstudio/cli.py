@@ -555,6 +555,8 @@ def cmd_export(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Loc
 
 
 def cmd_report(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: LocalSchedulingAdapter) -> int:
+    if not queue.workspace_path.is_file():  # a typo must not "pass" CI with an empty report
+        raise ValueError(f"No workspace at {queue.workspace_path}; give --workspace or generate drafts first.")
     data = report.build(queue.list_drafts(), scheduler.list_schedules(), str(queue.workspace_path))
     if parsed.out:
         out = Path(parsed.out)

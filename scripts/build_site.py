@@ -36,8 +36,8 @@ img{max-width:100%}a{color:#4f46e5}footer{color:#6b7280;font-size:.9em;text-alig
 
 
 def _link(match: re.Match, source: Path) -> str:
-    """Rewrite one Markdown link target relative to ``source``."""
-    text, target = match.group(1), match.group(2)
+    """Rewrite one href/src (as written in ``source``'s Markdown) for the generated site."""
+    attr, target = match.group(1), html.unescape(match.group(2))
     if re.match(r"^[a-z]+:|^#|^mailto:", target):
         return match.group(0)
     path, _, anchor = target.partition("#")
@@ -50,6 +50,10 @@ def _link(match: re.Match, source: Path) -> str:
         page = _page_for(resolved)
         here = _page_for(source).parent
         new = Path(_relpath(page, here)).as_posix()
+    elif (REPO / "assets") in resolved.parents or (DOCS / "benchmark") in resolved.parents:
+        copied = resolved.relative_to(REPO / "assets" if (REPO / "assets") in resolved.parents else DOCS)
+        new = _relpath(Path("assets") / copied if (REPO / "assets") in resolved.parents else copied,
+                       _page_for(source).parent)
     elif resolved == REPO / "README.md":
         new = _relpath(Path("index.html"), _page_for(source).parent)
     else:
@@ -57,7 +61,7 @@ def _link(match: re.Match, source: Path) -> str:
             new = GITHUB + resolved.relative_to(REPO).as_posix()
         except ValueError:
             return match.group(0)
-    return f"[{text}]({new}{'#' + anchor if anchor else ''})"
+    return f'{attr}="{html.escape(new + ("#" + anchor if anchor else ""))}"'
 
 
 def _page_for(source: Path) -> Path:
@@ -72,8 +76,8 @@ def _relpath(target: Path, here: Path) -> str:
 
 
 def render(source: Path, text: str, out: Path) -> str:
-    text = re.sub(r"\[([^\]]*)\]\(([^)\s]+)\)", lambda m: _link(m, source), text)
     body = markdown.markdown(text, extensions=["tables", "fenced_code", "toc", "sane_lists"])
+    body = re.sub(r'\b(href|src)="([^"]+)"', lambda m: _link(m, source), body)
     title = re.search(r"^# (.+)$", text, re.M)
     page = _page_for(source)
     up = "../" * (len(page.parts) - 1)

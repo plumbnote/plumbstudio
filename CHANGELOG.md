@@ -5,6 +5,18 @@ All notable changes to PlumbStudio will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `plumbstudio report --format markdown|json|html|junit|all [--out PATH]`: every draft's status and checks, and every schedule; exits 1 when a check failed, so CI can gate on it.
+- A GitHub Action (`action.yml`): installs PlumbStudio from PyPI, generates drafts from a brief or reads a workspace, writes the report to the job summary and as an artifact, can comment on the pull request, and fails on a failed check. Offline; never calls an AI provider.
+- The MCP server now also offers resources (guide, checks, workflow, brief and brand JSON Schemas, an example brief), three prompts (`draft_campaign`, `review_copy`, `write_brief`), `instructions` in its `initialize` reply, and a `get_reference` tool for clients that only support tools.
+- A Claude Code plugin (`plugins/plumbstudio`, marketplace in `.claude-plugin/`): `/plugin install plumbstudio --marketplace plumbnote/plumbstudio`.
+- `server.json` and a publish job for the MCP Registry (`io.github.plumbnote/plumbstudio`).
+- In-app guide: press `?` (or F1, Help > Guide and tours) for guided tours that switch to each screen; `plumbstudio guide` prints the same steps.
+- Update check: the desktop app asks GitHub for the latest release on a background thread at startup and says when a newer one is out. Turn it off under Help or with `PLUMBSTUDIO_NO_UPDATE_CHECK=1`; `plumbstudio update-check` checks on demand.
+- Docs: quickstart, connecting agents, troubleshooting, workflow guides, privacy, benchmark, a docs website and blog; runnable `examples/`; SUPPORT, ROADMAP, CODE_OF_CONDUCT, CODEOWNERS, issue forms and a PR template.
+
 ## [1.2.0] - Unreleased
 
 Not tagged or published yet.

@@ -32,7 +32,9 @@ class GuideDialog(QDialog):
         self.tour_list = QListWidget()
         self.tour_list.setAccessibleName("Guided tours")
         self.tour_list.addItems([tour.title for tour in TOURS])
-        self.tour_list.setMaximumWidth(220)
+        self.tour_list.setMaximumWidth(240)
+        self.tour_list.setWordWrap(True)
+        self.tour_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.progress = QLabel()
         self.step_title = QLabel()
         self.step_title.setObjectName("guideStepTitle")
@@ -69,6 +71,9 @@ class GuideDialog(QDialog):
         self.tour_list.setCurrentRow(0)
 
     def start_tour(self, index: int) -> None:
+        if self.tour_list.currentRow() != index:
+            self.tour_list.setCurrentRow(index)  # selecting the row starts the tour
+            return
         if 0 <= index < len(TOURS):
             self.tour_index, self.step_index = index, 0
             self._render()

@@ -72,6 +72,9 @@ def test_report_fails_on_a_failed_check_and_escapes_copy(tmp_path):
 def test_report_refuses_to_overwrite_the_workspace_and_needs_out_for_all(demo_workspace):
     assert _cli("--workspace", str(demo_workspace), "report", "--format", "json", "--out", str(demo_workspace))[0] == 2
     assert _cli("--workspace", str(demo_workspace), "report", "--format", "all")[0] == 2
+    missing = demo_workspace.parent / "missing" / "workspace.json"
+    code, _, err = _cli("--workspace", str(missing), "report")
+    assert code == 2 and "No workspace" in err
 
 
 # -- guide ----------------------------------------------------------------------------------------
@@ -300,7 +303,7 @@ def test_site_builds_with_working_internal_links(tmp_path):
     assert any(p.startswith("blog/2026-12-13") for p in pages)
     for page in pages:
         text = (tmp_path / "site" / page).read_text(encoding="utf-8")
-        for href in re.findall(r'href="([^"#]+)', text):
+        for href in re.findall(r'(?:href|src)="([^"#]+)', text):
             if not re.match(r"^[a-z]+:", href):
                 assert (tmp_path / "site" / page).parent.joinpath(href).resolve().exists(), (page, href)
 

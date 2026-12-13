@@ -310,15 +310,21 @@ class PlumbStudioMainWindow(QMainWindow):
         if not manual and not self.update_check_enabled():
             return None
 
+        def emit(message: str) -> None:
+            try:
+                self.update_checked.emit(message)
+            except RuntimeError:  # the window was closed while GitHub answered
+                pass
+
         def run() -> None:
             try:
                 info = check()
             except updater.UpdateCheckError as exc:
                 if manual:
-                    self.update_checked.emit(f"Update check failed: {exc}")
+                    emit(f"Update check failed: {exc}")
                 return
             if manual or info.update_available:
-                self.update_checked.emit(info.message)
+                emit(info.message)
 
         thread = threading.Thread(target=run, name="plumbstudio-update-check", daemon=True)
         thread.start()
