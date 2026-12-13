@@ -5,6 +5,12 @@ All notable changes to PlumbStudio will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Sample drafts loaded by an earlier release (the "Field Notes Kit" demo) no longer show under new brands or count towards their readiness. Clear demo data now recognises them by the demo's generated copy and by the 1.1.0 sample approver (`sample-lead`), not only by the 1.2.0+ sample approval.
+- Drafts made before brands belong to "My brand" (the brand carried over from `brand.json`) when the workspace has it, instead of showing under every brand. Without "My brand" they still show under every brand, so nothing is hidden.
+
 ## [1.3.1] - 2026-12-13
 
 ### Added
@@ -141,6 +147,7 @@ The first feature release after 1.0: faster onboarding, safer review, and a one-
 - Standalone preview (`python demo/run.py` and `demo/fixture.json`) remains 100% intact and backwards compatible.
 - All CLI workflows (`plumbstudio generate`, `queue`, `inspect`, `revise`, `request-changes`, `approve`, `schedule`, `deliver`, `schedules`) remain backwards compatible.
 
+[Unreleased]: https://github.com/plumbnote/plumbstudio/compare/v1.3.1...HEAD
 [1.3.1]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.3.1
 [1.3.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.3.0
 [1.2.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.2.0

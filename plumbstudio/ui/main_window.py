@@ -37,7 +37,14 @@ from plumbstudio.backup import (
     rollback_workspace_files,
     snapshot_workspace_files,
 )
-from plumbstudio.brands import DEMO_BRAND_ID, clear_demo_data, demo_brand, demo_draft_ids, has_demo_data
+from plumbstudio.brands import (
+    DEMO_BRAND_ID,
+    clear_demo_data,
+    demo_brand,
+    demo_draft_ids,
+    has_demo_data,
+    legacy_owner,
+)
 from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
 from plumbstudio.models import BrandProfile
 from plumbstudio.queue import EditorialQueue, default_workspace_path, open_workspace
@@ -396,8 +403,9 @@ class PlumbStudioMainWindow(QMainWindow):
         self.brand_combo.blockSignals(False)
         self.edit_brand_btn.setEnabled(self._active_brand is not None)
         self.brief_view.set_brand(self._active_brand)
-        self.draft_view.set_brand(self._active_brand)
-        self.schedule_view.set_brand(self._active_brand)
+        owner = legacy_owner(brands)
+        self.draft_view.set_brand(self._active_brand, owner)
+        self.schedule_view.set_brand(self._active_brand, owner)
         self.demo_banner.setVisible(bool(self._active_brand and self._active_brand.demo))
 
     def select_brand(self, brand_id: str) -> None:

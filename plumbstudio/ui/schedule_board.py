@@ -56,6 +56,7 @@ class ScheduleBoardWidget(QWidget):
         super().__init__(parent)
         self._queue = queue
         self._brand: Optional[BrandProfile] = None
+        self._legacy_owner = ""  # the brand that drafts made before brands belong to
         self._scheduler = scheduler
         self._theme_mode = "dark"
         self._day_filter: Optional[QDate] = None
@@ -202,17 +203,17 @@ class ScheduleBoardWidget(QWidget):
         self.table.clearSelection()
         self.refresh()
 
-    def set_brand(self, brand: Optional[BrandProfile]) -> None:
+    def set_brand(self, brand: Optional[BrandProfile], legacy_owner: str = "") -> None:
         """Show only this brand's approved drafts and schedules."""
-        if brand == self._brand:
+        if (brand, legacy_owner) == (self._brand, self._legacy_owner):
             return
-        self._brand = brand
+        self._brand, self._legacy_owner = brand, legacy_owner
         self.table.clearSelection()
         self.refresh()
 
     def _visible(self, draft_id: str) -> bool:
         draft = self._queue.get_draft(draft_id)
-        return draft is None or belongs_to(draft, self._brand)  # an orphan schedule stays visible
+        return draft is None or belongs_to(draft, self._brand, self._legacy_owner)  # an orphan schedule stays visible
 
     def _brand_schedules(self) -> List[ScheduleRecord]:
         return [r for r in self._scheduler.list_schedules() if self._visible(r.draft_id)]
@@ -243,7 +244,7 @@ class ScheduleBoardWidget(QWidget):
         current = self.draft_selector.currentData()
         self.draft_selector.blockSignals(True)
         self.draft_selector.clear()
-        for draft in drafts_for(self._queue.list_drafts(status="approved"), self._brand):
+        for draft in drafts_for(self._queue.list_drafts(status="approved"), self._brand, self._legacy_owner):
             rev = draft.latest_revision
             preview = preview_text(rev.subject or rev.body, 50) if rev else ""
             self.draft_selector.addItem(
