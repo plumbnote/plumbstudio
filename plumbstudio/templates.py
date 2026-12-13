@@ -121,13 +121,7 @@ def populate_sample_workspace(
         first = drafts[0]
         queue.approve(first.draft_id, reviewer=SAMPLE_REVIEWER, note="Sample data: approved automatically")
         if scheduler is not None:
-            when = (
-                (datetime.now(timezone.utc) + timedelta(hours=2))
-                .replace(microsecond=0)
-                .isoformat()
-                .replace("+00:00", "Z")
-            )
-            scheduler.schedule(first, when)
+            scheduler.schedule(first, (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat())
             queue.save()
             schedules_created = 1
 

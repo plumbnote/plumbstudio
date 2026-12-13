@@ -387,6 +387,7 @@ class DraftComposerWidget(QWidget):
         }
 
     def _restore_queue_and_schedules(self, state: dict) -> None:
+        self._queue.check_unchanged(self._scheduler)  # refuse before either file is written
         self._queue.drafts = {
             did: DraftItem.from_dict(dict(ddata))
             for did, ddata in state["drafts"].items()
@@ -466,17 +467,13 @@ class DraftComposerWidget(QWidget):
         targets = draft_ids if draft_ids is not None else self.selected_draft_ids()
         if not targets:
             return 0
-        target_when = when or (
-            (datetime.now(timezone.utc) + timedelta(hours=2))
-            .replace(microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        target_when = when or (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()  # normalised by the scheduler
 
         prev_scheduler = self._scheduler
         self._scheduler = sched
         before = self._snapshot_queue_and_schedules()
         updated = 0
+        stale: Optional[StaleFileError] = None
         for did in targets:
             draft = self._queue.get_draft(did)
             if not draft:
@@ -498,8 +495,9 @@ class DraftComposerWidget(QWidget):
                 else:
                     self.bulk_skipped += 1
                     continue
-            except StaleFileError:
-                raise  # not "skipped": another program changed the files, so say so
+            except StaleFileError as exc:
+                stale = exc  # not "skipped": another program changed the files, so stop and say so
+                break
             except ValueError:
                 self.bulk_skipped += 1
                 continue
@@ -518,15 +516,15 @@ class DraftComposerWidget(QWidget):
             self.draft_updated.emit(targets[0])
         else:
             self._scheduler = prev_scheduler
+        if stale and updated:
+            raise StaleFileError(f"Scheduled {updated} draft(s) (undo with Ctrl+Z), then stopped: {stale}")
+        if stale:
+            raise stale
         return updated
 
     def _bulk_reschedule_clicked(self) -> None:
-        default = (
-            (datetime.now(timezone.utc) + timedelta(hours=2))
-            .replace(minute=0, second=0, microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        in_two_hours = datetime.now(timezone.utc) + timedelta(hours=2)
+        default = normalize_utc(in_two_hours.replace(minute=0, second=0).isoformat())
         when, ok = QInputDialog.getText(
             self,
             "Bulk schedule",
@@ -571,7 +569,7 @@ class DraftComposerWidget(QWidget):
         if path:
             try:
                 self.bulk_export_markdown(path)
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 QMessageBox.warning(self, "Bulk export failed", str(exc))
 
     def _promote_ab_variant(self, copy_text: str) -> None:

@@ -7,6 +7,8 @@ from typing import Any, Callable, Optional
 
 from PySide6.QtGui import QUndoCommand, QUndoStack
 
+from .._io import StaleFileError
+
 
 class SnapshotUndoCommand(QUndoCommand):
     """Generic reversible snapshot command for form/editor state."""
@@ -32,7 +34,10 @@ class SnapshotUndoCommand(QUndoCommand):
             # would silently drop that work, so the step is dropped instead.
             self.setObsolete(True)
             return
-        self._apply_fn(deepcopy(target))
+        try:
+            self._apply_fn(deepcopy(target))
+        except StaleFileError:  # another program changed the files: same outcome, drop the step
+            self.setObsolete(True)
 
     def undo(self) -> None:
         self._apply(self._after, self._before)

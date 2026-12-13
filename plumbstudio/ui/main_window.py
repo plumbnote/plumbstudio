@@ -649,25 +649,21 @@ class PlumbStudioMainWindow(QMainWindow):
             except Exception as exc:  # same policy as open_workspace: never crash the slot
                 QMessageBox.warning(self, "Restore failed", str(exc))
 
-    def _export_campaign_markdown_dialog(self) -> None:
+    def _export_campaign_dialog(self, kind: str, default: str, export) -> None:
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export campaign as Markdown", "campaign.md", "Markdown (*.md)"
+            self, f"Export campaign as {kind}", default, f"{kind} (*{Path(default).suffix})"
         )
         if path:
             try:
-                self.export_campaign_markdown_to(path)
-            except OSError as exc:
+                export(path)
+            except (OSError, ValueError) as exc:  # ValueError: refused to overwrite a data file
                 QMessageBox.warning(self, "Export failed", str(exc))
 
+    def _export_campaign_markdown_dialog(self) -> None:
+        self._export_campaign_dialog("Markdown", "campaign.md", self.export_campaign_markdown_to)
+
     def _export_campaign_html_dialog(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export campaign as HTML", "campaign.html", "HTML (*.html)"
-        )
-        if path:
-            try:
-                self.export_campaign_html_to(path)
-            except OSError as exc:
-                QMessageBox.warning(self, "Export failed", str(exc))
+        self._export_campaign_dialog("HTML", "campaign.html", self.export_campaign_html_to)
 
     def _pick_workspace(self) -> None:
         path, _ = QFileDialog.getOpenFileName(

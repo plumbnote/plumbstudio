@@ -182,6 +182,18 @@ def test_brief_workspace_generate(generated):
     assert (generated.workspace_path.parent / ".plumbstudio" / "briefs.json").exists()
 
 
+def test_generate_after_editing_a_loaded_brief_updates_it(qapp, workspace_paths, sample_brief_dict):
+    queue = EditorialQueue(str(workspace_paths[0]))
+    widget = BriefWorkspaceWidget(queue)
+    widget.load_from_dict({**sample_brief_dict, "brief_id": "keepme01"})
+    widget._on_generate()
+    widget.product_facts_input.setPlainText("Pocket-sized\nShips in 2 days")
+    widget._on_generate()
+    briefs = open_brief_store(queue).load_briefs()
+    assert [b.brief_id for b in briefs] == ["keepme01"]
+    assert "Ships in 2 days" in briefs[0].product_facts
+
+
 def test_default_layout_does_not_nest_brief_folder(tmp_path):
     queue = EditorialQueue(str(tmp_path / ".plumbstudio" / "workspace.json"))
     assert open_brief_store(queue).root == tmp_path / ".plumbstudio"
