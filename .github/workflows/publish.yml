@@ -16,6 +16,12 @@ on:
   workflow_run:
     workflows: ["Release"]
     types: [completed]
+  # Manual re-run for an existing tag, e.g. when the automatic run failed for a workflow bug.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag to publish, e.g. v1.3.0"
+        required: true
 
 permissions:
   contents: read
@@ -24,17 +30,18 @@ jobs:
   build:
     name: Test and build distributions
     if: >-
+      github.event_name == 'workflow_dispatch' || (
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      startsWith(github.event.workflow_run.head_branch, 'v')
+      startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.event.workflow_run.head_branch }}
+      TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
       SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.SHA }}
+          ref: ${{ env.SHA || env.TAG }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
@@ -42,8 +49,9 @@ jobs:
         run: |
           case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a version tag: $TAG"; exit 1 ;; esac
           git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          SHA="${SHA:-$(git rev-parse HEAD)}"
           [ "$(git rev-list -n 1 "$TAG")" = "$SHA" ] || { echo "tag $TAG does not point at $SHA"; exit 1; }
-          version="$(python -c 'import plumbstudio; print(plumbstudio.__version__)')"
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' plumbstudio/__init__.py)"
           [ "v$version" = "$TAG" ] || { echo "Tag $TAG does not match plumbstudio.__version__ v$version"; exit 1; }
       - name: Install (Qt offscreen libraries for the GUI tests)
         run: |
@@ -96,11 +104,11 @@ jobs:
       id-token: write
     env:
       SHA: ${{ github.event.workflow_run.head_sha }}
-      TAG: ${{ github.event.workflow_run.head_branch }}
+      TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.SHA }}
+          ref: ${{ env.SHA || env.TAG }}
       - name: Check server.json names this version
         run: |
           version="${TAG#v}"
