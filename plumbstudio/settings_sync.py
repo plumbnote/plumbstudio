@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 
 from ._io import write_json_atomic
 
-VALID_THEMES = ("dark", "light")
+VALID_THEMES = ("dark", "light", "system")  # "system" follows the OS (plumbnote-common 0.2)
 
 
 def default_settings_path() -> Path:
@@ -44,7 +44,7 @@ def load_shared_settings(path: Optional[str | Path] = None) -> Dict[str, Any]:
 
 
 def load_shared_theme(path: Optional[str | Path] = None) -> Optional[str]:
-    """Return 'dark' or 'light' from shared settings, or None if unset/invalid."""
+    """Return 'dark', 'light' or 'system' from shared settings, or None if unset/invalid."""
     data = load_shared_settings(path)
     raw = data.get("theme")
     if isinstance(raw, str):

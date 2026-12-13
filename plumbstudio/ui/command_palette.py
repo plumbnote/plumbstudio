@@ -59,7 +59,7 @@ class CommandPaletteDialog(QDialog):
         self.command_list.setAccessibleName("Matching commands")
 
         hint = QLabel("Enter to run · ↑/↓ to navigate · Esc to close")
-        hint.setObjectName("mutedLabel")
+        hint.setProperty("role", "muted")
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.search_input)

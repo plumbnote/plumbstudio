@@ -50,7 +50,7 @@ def _link(match: re.Match, source: Path) -> str:
         page = _page_for(resolved)
         here = _page_for(source).parent
         new = Path(_relpath(page, here)).as_posix()
-    elif (REPO / "assets") in resolved.parents or (DOCS / "benchmark") in resolved.parents:
+    elif (REPO / "assets") in resolved.parents or any(DOCS / d in resolved.parents for d in ("benchmark", "design")):
         copied = resolved.relative_to(REPO / "assets" if (REPO / "assets") in resolved.parents else DOCS)
         new = _relpath(Path("assets") / copied if (REPO / "assets") in resolved.parents else copied,
                        _page_for(source).parent)
@@ -111,7 +111,7 @@ def build(out: Path) -> list:
         heading = re.search(r"^# (.+)$", post.read_text(encoding="utf-8"), re.M).group(1)
         index.append(f"- {post.name[:10]}: [{heading}]({post.name})")
     pages.append(render(DOCS / "blog" / "index.md", "\n".join(index) + "\n", out))
-    for folder in ("benchmark", "images"):
+    for folder in ("benchmark", "images", "design"):  # design: before/after screenshots
         if (DOCS / folder).is_dir():
             shutil.copytree(DOCS / folder, out / folder)
     shutil.copytree(REPO / "assets", out / "assets")  # README screenshots

@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from plumbstudio import providers, settings_sync
-from plumbstudio.ui.theme import status_pill_colors
+from plumbstudio.ui.theme import set_badge
 
 
 class SettingsWidget(QWidget):
@@ -65,10 +65,9 @@ class SettingsWidget(QWidget):
         self.path_label.setAccessibleName("PlumbCenter providers file path")
 
         self.sync_status_label = QLabel()
-        self.sync_status_label.setObjectName("statusPill")
         self.sync_status_label.setAccessibleName("Provider sync status")
 
-        self.reload_btn = QPushButton("Reload Providers")
+        self.reload_btn = QPushButton("Reload providers")
         self.reload_btn.setObjectName("settingsReloadProvidersBtn")
         self.reload_btn.setAccessibleName("Reload PlumbCenter providers")
         self.reload_btn.setToolTip("Re-read ~/.plumbnote/providers.json from disk")
@@ -104,7 +103,7 @@ class SettingsWidget(QWidget):
             "or the network is unavailable, PlumbStudio automatically falls back to "
             "deterministic local channel templates."
         )
-        self.fallback_note.setObjectName("mutedLabel")
+        self.fallback_note.setProperty("role", "muted")
         self.fallback_note.setWordWrap(True)
 
         header_row = QHBoxLayout()
@@ -130,14 +129,15 @@ class SettingsWidget(QWidget):
         self.theme_combo.setAccessibleName("Application color theme")
         self.theme_combo.addItem("Dark", "dark")
         self.theme_combo.addItem("Light", "light")
-        self.theme_combo.setCurrentIndex(0 if theme_mode == "dark" else 1)
+        self.theme_combo.addItem("System", "system")
+        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(theme_mode)))
 
         a11y_note = QLabel(
             "High-DPI scaling (PassThrough rounding), full keyboard navigation "
             "(Ctrl+1..4 pages, Ctrl+T theme, Ctrl+Return generate), and screen-reader "
             "accessible labels are enabled."
         )
-        a11y_note.setObjectName("mutedLabel")
+        a11y_note.setProperty("role", "muted")
         a11y_note.setWordWrap(True)
 
         appearance_form = QFormLayout()
@@ -296,15 +296,7 @@ class SettingsWidget(QWidget):
         return len(enabled_items)
 
     def _style_sync_pill(self, active: bool) -> None:
-        colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
-        if active:
-            self.sync_status_label.setStyleSheet(
-                f"background: {colors['pass_bg']}; color: {colors['pass_fg']};"
-            )
-        else:
-            self.sync_status_label.setStyleSheet(
-                f"background: {colors['accent_bg']}; color: {colors['accent_fg']};"
-            )
+        set_badge(self.sync_status_label, "success" if active else "neutral")
 
     def _on_preferred_changed(self, _index: int) -> None:
         name = self.preferred_provider_combo.currentData()

@@ -48,10 +48,8 @@ class PrePublishChecklistWidget(QGroupBox):
         self.add_input.setObjectName("checklistAddInput")
         self.add_input.setPlaceholderText("Add custom checklist item…")
         self.add_btn = QPushButton("Add")
-        self.add_btn.setProperty("secondary", True)
         self.add_btn.setObjectName("checklistAddBtn")
-        self.remove_btn = QPushButton("Remove Selected")
-        self.remove_btn.setObjectName("secondaryButton")
+        self.remove_btn = QPushButton("Remove selected")
 
         add_row = QHBoxLayout()
         add_row.addWidget(self.add_input, 1)

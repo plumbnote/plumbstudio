@@ -33,8 +33,9 @@ Releases = "https://github.com/plumbnote/plumbstudio/releases"
 
 [project.optional-dependencies]
 gui = [
-    "PySide6-Essentials>=6.5",
+    "PySide6-Essentials>=6.6",
     "keyring>=24.0",
+    "plumbnote-common[qt]>=0.2.0",  # Plumbnote design system: tokens, stylesheet, fonts, icons
 ]
 dev = [
     "pytest>=7",
@@ -56,7 +57,7 @@ where = ["."]
 include = ["plumbstudio*"]
 
 [tool.setuptools.package-data]
-plumbstudio = ["demo_brief.json", "skill/SKILL.md", "reference/*"]
+plumbstudio = ["demo_brief.json", "skill/SKILL.md", "reference/*", "ui/lucide/*"]
 
 [tool.setuptools.package-dir]
 "" = "."

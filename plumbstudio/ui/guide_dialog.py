@@ -23,8 +23,9 @@ class GuideDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("PlumbStudio guide")
         self.setAccessibleName("PlumbStudio guide")
+        self.setObjectName("guideDialog")
         self.setModal(False)  # the user follows the tour in the window behind it
-        self.resize(640, 320)
+        self.resize(680, 340)
         self._show_page = show_page
         self.tour_index = 0
         self.step_index = 0
@@ -32,23 +33,28 @@ class GuideDialog(QDialog):
         self.tour_list = QListWidget()
         self.tour_list.setAccessibleName("Guided tours")
         self.tour_list.addItems([tour.title for tour in TOURS])
-        self.tour_list.setMaximumWidth(240)
+        self.tour_list.setFixedWidth(208)
         self.tour_list.setWordWrap(True)
         self.tour_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.progress = QLabel()
+        self.progress.setProperty("role", "muted")
         self.step_title = QLabel()
         self.step_title.setObjectName("guideStepTitle")
-        self.step_title.setStyleSheet("font-weight: 600; font-size: 15px;")
+        self.step_title.setProperty("role", "emptyTitle")  # the shared subhead: 15 px, semibold
         self.step_text = QLabel()
+        self.step_text.setProperty("role", "cardBody")
         self.step_text.setWordWrap(True)
         self.step_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.cli_text = QLabel()
+        self.cli_text.setProperty("role", "mono")
         self.cli_text.setWordWrap(True)
         self.cli_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.back_btn = QPushButton("Back")
         self.next_btn = QPushButton("Next")
         self.next_btn.setDefault(True)
+        self.next_btn.setProperty("variant", "primary")
         close_btn = QPushButton("Close")
+        close_btn.setProperty("variant", "ghost")
 
         buttons = QHBoxLayout()
         buttons.addWidget(self.progress)
@@ -56,11 +62,15 @@ class GuideDialog(QDialog):
         for button in (self.back_btn, self.next_btn, close_btn):
             buttons.addWidget(button)
         right = QVBoxLayout()
+        right.setSpacing(8)
+        right.setContentsMargins(8, 4, 4, 0)
         for widget in (self.step_title, self.step_text, self.cli_text):
             right.addWidget(widget)
         right.addStretch(1)
         right.addLayout(buttons)
         layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(16)
         layout.addWidget(self.tour_list)
         layout.addLayout(right, 1)
 
@@ -94,7 +104,8 @@ class GuideDialog(QDialog):
         self.progress.setText(f"Step {self.step_index + 1} of {len(tour.steps)}")
         self.step_title.setText(step.title)
         self.step_text.setText(step.text)
-        self.cli_text.setText(f"Command line: {step.cli}" if step.cli else "")
+        self.cli_text.setText(f"$ {step.cli}" if step.cli else "")
+        self.cli_text.setToolTip("The same step from the command line" if step.cli else "")
         self.back_btn.setEnabled(self.step_index > 0)
         last = self.step_index == len(tour.steps) - 1
         self.next_btn.setEnabled(not (last and self.tour_index == len(TOURS) - 1))

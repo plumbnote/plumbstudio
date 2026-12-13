@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from plumbstudio.generator import DEFAULT_CHANNELS
 from plumbstudio.models import DraftItem, ScheduleRecord
 from plumbstudio.scorecard import CampaignScorecard, compute_campaign_scorecard
-from plumbstudio.ui.theme import status_pill_colors
+from plumbstudio.ui.theme import set_badge
 
 
 class CampaignScorecardWidget(QFrame):
@@ -34,7 +34,6 @@ class CampaignScorecardWidget(QFrame):
         self.setAccessibleName("Campaign readiness scorecard")
 
         self.readiness_pill = QLabel("Readiness: 0% · Empty")
-        self.readiness_pill.setObjectName("statusPill")
         self.readiness_pill.setAccessibleName("Campaign readiness status")
 
         self.progress_bar = QProgressBar()
@@ -46,9 +45,11 @@ class CampaignScorecardWidget(QFrame):
         self.progress_bar.setMinimumWidth(140)
 
         self.metrics_label = QLabel("0 drafts · 0 approved · 0 scheduled · Checks: 0/0")
-        self.metrics_label.setObjectName("mutedLabel")
+        self.metrics_label.setProperty("role", "muted")
+        self.metrics_label.setWordWrap(True)
         self.coverage_label = QLabel("Channel coverage: none")
-        self.coverage_label.setObjectName("mutedLabel")
+        self.coverage_label.setProperty("role", "muted")
+        self.coverage_label.setWordWrap(True)
 
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
@@ -98,12 +99,6 @@ class CampaignScorecardWidget(QFrame):
         return sc
 
     def _apply_pill_style(self) -> None:
-        colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
         label = self._last_scorecard.readiness_label
-        if label == "Ready to Ship":
-            bg, fg = colors["pass_bg"], colors["pass_fg"]
-        elif label == "Needs Attention":
-            bg, fg = colors["fail_bg"], colors["fail_fg"]
-        else:
-            bg, fg = colors["accent_bg"], colors["accent_fg"]
-        self.readiness_pill.setStyleSheet(f"background: {bg}; color: {fg};")
+        tone = {"Ready to Ship": "success", "Needs Attention": "warning"}.get(label, "neutral")
+        set_badge(self.readiness_pill, tone)

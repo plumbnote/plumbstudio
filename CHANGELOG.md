@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In-app guide: press `?` (or F1, Help > Guide and tours) for guided tours that switch to each screen; `plumbstudio guide` prints the same steps.
 - Update check: the desktop app asks GitHub for the latest release on a background thread at startup and says when a newer one is out. Turn it off under Help or with `PLUMBSTUDIO_NO_UPDATE_CHECK=1`; `plumbstudio update-check` checks on demand.
 - Docs: quickstart, connecting agents, troubleshooting, workflow guides, privacy, benchmark, a docs website and blog; runnable `examples/`; SUPPORT, ROADMAP, CODE_OF_CONDUCT, CODEOWNERS, issue forms and a PR template.
+- A System theme that follows the OS live, next to Dark and Light (saved as `"system"` in the shared `settings.json`).
+
+### Changed
+- The desktop app uses the shared Plumbnote design system (`plumbnote-common[qt]>=0.2.0`, a new dependency of the `gui` extra): bundled Inter and JetBrains Mono, Lucide icons, the shared spacing, type scale, buttons, badges, empty states, banners and spinner, and an accent taken from the app's lilac tile. See `docs/UI_AUDIT.md`.
+- Narrow windows (900x600) no longer scroll sideways: side-by-side groups stack below a page width of about 820 px.
+- Faster startup: one bundled font family instead of a system fallback list, and the theme is applied before the window is built. See `docs/PERFORMANCE_AUDIT.md`.
+- Button labels are in sentence case.
+
+### Fixed
+- A saved Light theme now applies at startup. Before, the app always started with the dark stylesheet.
 
 ## [1.2.0] - Unreleased
 
