@@ -1,7 +1,7 @@
 """PlumbStudio - A draft and approval workflow for marketing teams."""
 
 # Defined before the submodule imports so they can read it during import.
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 
 from .models import (
     BrandGuidelines,

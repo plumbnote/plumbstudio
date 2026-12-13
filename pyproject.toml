@@ -1,6 +1,6 @@
 [project]
 name = "plumbstudio"
-version = "1.3.1"
+version = "1.3.2"
 description = "A native desktop draft, editorial review, and scheduling workflow for marketing teams"
 readme = "README.md"
 requires-python = ">=3.11"
