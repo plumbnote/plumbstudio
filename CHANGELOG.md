@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Prepared for the next release; not tagged or published yet.
 
 ### Upgrade notes (breaking)
-- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"). A draft or schedule that is not found (`inspect`, `schedule`), `mark-posted` without a schedule id or `--all-due`, and `plumbstudio gui` without the `gui` extra now exit `2` (were `1`). `1` is no longer used by this CLI.
+- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"): `1` a rule refused the action (failed check without `--force`, already approved, not approved, already scheduled, revision no longer approved; was `2`), `2` usage or bad input (a draft or schedule that is not found, `mark-posted` without a schedule id or `--all-due`; were `1`), `3` a file could not be written, the workspace changed on disk, `plumbstudio gui` without the `gui` extra, or an internal error (were `2` or a traceback), `130` Ctrl+C. `mark-posted --all-due` exits `1` when it blocked schedules whose revision is no longer approved. `plumbstudio-gui` exits `2`/`3` instead of `1` when the workspace cannot be opened. Errors are one line; `--debug` or `PLUMB_DEBUG=1` adds the traceback.
 
 ### Added
 - **Grounding check** (`unsupported_claims`) on every revision: figures (number plus unit), a fixed list of claim phrases and quoted passages that the brief does not contain are flagged, whether the copy came from a template, an AI provider or a person. It is lexical and does not catch paraphrased claims.

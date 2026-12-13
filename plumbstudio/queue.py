@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .models import Brief, DraftItem, Revision, ReviewNote, GuidelineCheck
-from ._io import file_stamp, guard_unchanged, read_json, utc_now_iso, write_json_atomic
+from ._io import RefusedError, file_stamp, guard_unchanged, read_json, utc_now_iso, write_json_atomic
 from .brief_store import find_saved_brief
 from .generator import run_guideline_checks
 from .scheduler import LocalSchedulingAdapter, schedules_path_for
@@ -169,12 +169,12 @@ class EditorialQueue:
             "approved", "scheduled", "delivered"
         ):
             # Approving again would let the same copy be scheduled twice.
-            raise ValueError(
+            raise RefusedError(
                 f"Draft {draft_id} v{latest_revision.version} is already {draft.status}; nothing to approve."
             )
         failed = [check.rule for check in latest_revision.checks if not check.passed]
         if failed and not allow_failed:
-            raise ValueError(
+            raise RefusedError(
                 f"Draft {draft_id} fails {', '.join(failed)}. Fix the copy, or approve it anyway "
                 "on purpose (CLI: approve --force)."
             )

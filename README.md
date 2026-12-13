@@ -128,18 +128,19 @@ plumbstudio-gui --workspace path/to/workspace.json   # open a workspace
 plumbstudio-gui --import-brief brief.json            # start from a brief
 ```
 
-Exit codes, the same in every Plumb app:
+### Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 | Success. |
-| 1 | The check ran and found something (a broken handoff, a rejected or unconfirmed repair, a failed gate). |
-| 2 | Could not do it: wrong command line, or bad, missing, empty or corrupt input, an unknown app, or the operation or fetch failed. |
-| 3 | PlumbGate only: the call is held for approval. |
-| 4 | PlumbGate only: the call is denied. |
-| 130 | Interrupted (Ctrl+C). |
+The same table in every Plumb app *(unreleased; see the changelog for what changed)*:
 
-In this CLI, `1` is not used yet: a draft that is not found, a missing argument, a bad file or a refused action all exit `2`.
+| Code | Meaning | In PlumbStudio |
+|---|---|---|
+| 0 | Success; nothing wrong found | The command did what it says. |
+| 1 | Ran fine, and the result is negative | A rule refused the action and nothing changed: `approve` of a revision with a failed check (without `--force`) or one already approved, `schedule` of a draft that is not approved or already scheduled, `mark-posted` of a revision that is no longer approved. `mark-posted --all-due` also exits 1 when it blocked such schedules. |
+| 2 | Usage, configuration or input error | Bad flags, a brief or brand file that is missing, not JSON or has wrong fields, an invalid date, an unknown draft or schedule id, a damaged workspace file, an export to an unsupported type or over a data file. |
+| 3 | Runtime or environment error | A workspace file could not be written, or another program changed it since it was read; `plumbstudio gui` without the `gui` extra; an unexpected internal error. |
+| 130 | Interrupted (Ctrl+C) | |
+
+Errors are one line on stderr, `plumbstudio: error: ...`. Add `--debug` (before the command) or set `PLUMB_DEBUG=1` to also print the traceback. `plumbstudio-gui` exits 2 if the workspace file is damaged and 3 if it cannot be read.
 
 Without `--workspace`, the CLI and the app use `~/.plumbstudio/workspace.json` *(unreleased; v1.1.0 used `.plumbstudio/` in the current folder)*. A `.plumbstudio/workspace.json` that already exists in the current folder is still used, and a notice says so. If another program (the CLI, a second window) changed `workspace.json` or `schedules.json` after the app opened it, saving is refused with "changed by another program" so neither copy is lost: copy any text you were typing, reload with F5 (or run the CLI command again) and redo the change. `mark-posted` only records that you posted the copy yourself; nothing is sent. The stored status key for that is `delivered` (kept so existing workspaces and scripts still work, as is the old `deliver` command name).
 

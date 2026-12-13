@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional
 
-from ._io import file_stamp, guard_unchanged, read_json, refuse_data_file, utc_now_iso, write_json_atomic
+from ._io import RefusedError, file_stamp, guard_unchanged, read_json, refuse_data_file, utc_now_iso, write_json_atomic
 from .models import DraftItem, ScheduleRecord, status_label
 
 # PlumbStudio schedules and tracks; it never posts anywhere. This is the receipt
@@ -84,17 +84,17 @@ class LocalSchedulingAdapter:
     def _validate_draft_approved(self, draft: DraftItem) -> None:
         """Validate that a draft is approved and the latest revision is the approved revision."""
         if draft.status != "approved":
-            raise ValueError(f"Draft {draft.draft_id} is not approved (status: {draft.status})")
+            raise RefusedError(f"Draft {draft.draft_id} is not approved (status: {draft.status})")
 
         if draft.approved_revision is None:
-            raise ValueError(f"Draft {draft.draft_id} has no approved revision")
+            raise RefusedError(f"Draft {draft.draft_id} has no approved revision")
 
         latest_revision = draft.latest_revision
         if latest_revision is None:
             raise ValueError(f"Draft {draft.draft_id} has no revisions")
 
         if latest_revision.version != draft.approved_revision:
-            raise ValueError(
+            raise RefusedError(
                 f"Draft {draft.draft_id} latest revision ({latest_revision.version}) "
                 f"does not match approved revision ({draft.approved_revision})"
             )
@@ -118,7 +118,7 @@ class LocalSchedulingAdapter:
         open_records = [r for r in self.list_schedules(status="scheduled") if r.draft_id == draft.draft_id]
         for record in open_records:
             if record.revision == draft.approved_revision:
-                raise ValueError(
+                raise RefusedError(
                     f"Draft {draft.draft_id} v{record.revision} is already scheduled as "
                     f"{record.schedule_id}; reschedule that instead."
                 )
@@ -166,11 +166,11 @@ class LocalSchedulingAdapter:
         if not schedule:
             raise ValueError(f"Schedule {schedule_id} not found")
         if schedule.status != "scheduled":
-            raise ValueError(f"Schedule {schedule_id} is {status_label(schedule.status).lower()}, not scheduled")
+            raise RefusedError(f"Schedule {schedule_id} is {status_label(schedule.status).lower()}, not scheduled")
         draft = drafts.get(schedule.draft_id)
         if is_stale(schedule, draft):
             self.cancel_stale(drafts)
-            raise ValueError(
+            raise RefusedError(
                 f"Schedule {schedule_id}: draft {schedule.draft_id} v{schedule.revision} is no longer "
                 "approved. Approve the current revision and schedule it again."
             )
@@ -243,16 +243,16 @@ class LocalSchedulingAdapter:
         if not schedule:
             raise ValueError(f"Schedule {schedule_id} not found")
         if schedule.status == "delivered":
-            raise ValueError(f"Schedule {schedule_id} is already delivered and cannot be rescheduled")
+            raise RefusedError(f"Schedule {schedule_id} is already delivered and cannot be rescheduled")
         draft = drafts.get(schedule.draft_id)
         if is_stale(schedule, draft):
-            raise ValueError(
+            raise RefusedError(
                 f"Schedule {schedule_id}: draft {schedule.draft_id} v{schedule.revision} is no longer "
                 "approved. Approve the current revision and schedule it again."
             )
 
         if schedule.status != "scheduled" and draft.status == "delivered":
-            raise ValueError(f"Draft {schedule.draft_id} is already marked posted; schedule a new revision instead")
+            raise RefusedError(f"Draft {schedule.draft_id} is already marked posted; schedule a new revision instead")
         schedule.scheduled_for = _plan_time(new_scheduled_for, allow_past)
         schedule.status = "scheduled"
         schedule.error = None
