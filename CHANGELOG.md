@@ -5,7 +5,7 @@ All notable changes to PlumbStudio will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.1] - 2026-12-13
 
 ### Added
 - Brand profiles: company name, website, products, tone, editorial guidelines, banned terms and default channels. Pick the brand in the sidebar; new briefs and drafts belong to it, and Drafts and Schedule show only its work. A new or empty workspace offers "Create your brand" first. Stored in `.plumbstudio/brands.json`; an existing `brand.json` carries over as "My brand", and drafts made before brands still show under every brand.
@@ -141,7 +141,7 @@ The first feature release after 1.0: faster onboarding, safer review, and a one-
 - Standalone preview (`python demo/run.py` and `demo/fixture.json`) remains 100% intact and backwards compatible.
 - All CLI workflows (`plumbstudio generate`, `queue`, `inspect`, `revise`, `request-changes`, `approve`, `schedule`, `deliver`, `schedules`) remain backwards compatible.
 
-[Unreleased]: https://github.com/plumbnote/plumbstudio/compare/v1.3.0...HEAD
+[1.3.1]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.3.1
 [1.3.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.3.0
 [1.2.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.2.0
 [1.1.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.1.0

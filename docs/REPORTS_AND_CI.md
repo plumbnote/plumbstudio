@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: plumbnote/plumbstudio@v1.3.0
+      - uses: plumbnote/plumbstudio@v1.3.1
         with:
           brief: campaigns/spring/brief.json
 ```
@@ -131,7 +131,7 @@ Exit codes 2 and 3 always fail the step. Exit code 1 fails it only when `fail-on
 
 ```yaml
       - id: studio
-        uses: plumbnote/plumbstudio@v1.3.0
+        uses: plumbnote/plumbstudio@v1.3.1
         with:
           brief: examples/brand-rules/brief.json
           brand: examples/brand-rules/brand.json
