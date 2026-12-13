@@ -1,0 +1,5 @@
+{
+  "voice": "Calm and precise",
+  "banned_terms": ["revolutionary", "best-in-class"],
+  "channel_max_lengths": {"Social": 120}
+}

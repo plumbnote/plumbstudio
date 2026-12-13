@@ -226,3 +226,59 @@ def test_guide_dialog_and_update_check_in_the_window(tmp_path, monkeypatch):
         assert window.start_update_check(check=lambda: found) is None
     finally:
         window.close()
+
+
+# -- the GitHub Action's pull request comment ------------------------------------------------------
+
+
+def _load_action_comment():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("action_comment", REPO / "scripts" / "action_comment.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_action_comment_posts_then_updates_its_own_comment():
+    comments = [{"id": 1, "body": "someone else"}]
+    calls = []
+
+    def request(method, url, token, body=None):
+        calls.append((method, url, body))
+        if method == "GET":
+            return 200, list(comments)
+        if method == "POST":
+            comments.append({"id": 2, "body": body["body"]})
+            return 201, {}
+        comments[-1]["body"] = body["body"]
+        return 200, {}
+
+    module = _load_action_comment()
+    first = module.upsert_comment("t", "o/r", 7, "report v1", "plumbstudio-report", request=request)
+    second = module.upsert_comment("t", "o/r", 7, "report v2", "plumbstudio-report", request=request)
+    assert first == {"ok": True, "status": 201, "updated": False}
+    assert second["updated"] and calls[-1][0] == "PATCH" and calls[-1][1].endswith("/issues/comments/2")
+    assert comments[-1]["body"].startswith(module.marker("plumbstudio-report")) and "report v2" in comments[-1]["body"]
+    assert len(comments) == 2
+
+
+def test_action_comment_never_fails_the_job(tmp_path, monkeypatch, capsys):
+    module = _load_action_comment()
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": {"number": 3}}), encoding="utf-8")
+    (tmp_path / "report.md").write_text("hi", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(module, "upsert_comment", lambda *a, **k: {"ok": False, "status": 403})
+    assert module.main([str(tmp_path / "report.md")]) == 0
+    assert "HTTP 403" in capsys.readouterr().out
+    event.write_text("{}", encoding="utf-8")
+    assert module.main([str(tmp_path / "report.md")]) == 0
+
+
+def test_action_yml_runs_the_report():
+    action = (REPO / "action.yml").read_text(encoding="utf-8")
+    for needle in ("report --format all", "GITHUB_STEP_SUMMARY", "scripts/action_comment.py", "default: plumbstudio\n"):
+        assert needle in action

@@ -1,0 +1,18 @@
+{
+  "product": "Tidewater Kayak Tours",
+  "benefit": "See the harbour seals from the water on a guided two-hour paddle.",
+  "cta": "Book a morning tour.",
+  "audience": "Visitors to the coast",
+  "product_facts": [
+    "Tours leave at 8:00 and 10:30 from the north pier",
+    "Every boat has a certified guide",
+    "No paddling experience needed"
+  ],
+  "audience_notes": "Families and first-time paddlers on a short trip.",
+  "brand": {
+    "voice": "Warm and plain",
+    "editorial_guidelines": "Lead with what they will see.",
+    "banned_terms": ["epic", "unforgettable"],
+    "channel_max_lengths": {"Email": 1500, "Social": 280, "LinkedIn": 1000, "Blog": 3000}
+  }
+}

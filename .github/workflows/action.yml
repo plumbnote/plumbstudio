@@ -1,0 +1,58 @@
+name: Action
+
+# Runs this repository's own GitHub Action (action.yml) the way a user's workflow would.
+# `package: .` installs PlumbStudio from this checkout, so the Action is tested against the code
+# in the pull request; users get the latest release from PyPI by default.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  passing-brief:
+    name: A brief whose drafts pass (comments on the pull request)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - id: studio
+        uses: ./
+        with:
+          brief: examples/first-campaign/brief.json
+          package: .
+      - name: The Action reported a pass and wrote every format
+        env:
+          PASSED: ${{ steps.studio.outputs.passed }}
+          OUT: ${{ steps.studio.outputs.report-dir }}
+        run: |
+          test "$PASSED" = "true"
+          for f in report.md report.json report.html junit.xml; do test -s "$OUT/$f"; done
+
+  failing-brief:
+    name: A brief with a banned term is caught
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - id: studio
+        uses: ./
+        with:
+          brief: examples/brand-rules/brief.json
+          brand: examples/brand-rules/brand.json
+          channels: Email Social
+          package: .
+          comment: 'false'
+          artifact-name: plumbstudio-report-failing
+          fail-on-failed-checks: 'false'
+      - name: The Action reported the failed check
+        env:
+          PASSED: ${{ steps.studio.outputs.passed }}
+          CODE: ${{ steps.studio.outputs.exit-code }}
+        run: |
+          test "$PASSED" = "false"
+          test "$CODE" = "1"
+          grep -q banned_terms plumbstudio-report/report.md
