@@ -215,3 +215,65 @@ def test_sidebar_guide_button_and_first_run_guide(window):
     assert window.show_first_run_guide() is True
     window._guide.close()
     assert window.show_first_run_guide() is False  # once only
+
+
+# -- 1.3.1 re-test: old sample drafts leaked into a new brand --------------------------------
+
+def _old_sample_drafts(approver=None):
+    """Field Notes Kit drafts as an earlier release left them: no brand, maybe no approval."""
+    from plumbstudio.templates import get_starter_template
+
+    brief = Brief.from_dict(get_starter_template("field-notes-demo")["brief"])
+    drafts = generate_drafts(brief, ["Email", "Social", "LinkedIn"])
+    if approver:
+        drafts[0].approved_by = approver
+    return drafts
+
+
+@pytest.mark.parametrize("approver", [None, "sample-lead"])
+def test_old_sample_drafts_are_recognised_without_the_new_sample_approval(tmp_path, approver):
+    queue, scheduler = open_workspace(str(tmp_path / "workspace.json"))
+    old = _old_sample_drafts(approver)
+    real = generate_drafts(_brief(), ["Email"])  # a real draft made before brands
+    queue.enqueue(old + real)
+    assert demo_draft_ids(queue) == {d.draft_id for d in old}
+    store = BriefStore(tmp_path)
+    assert clear_demo_data(queue, scheduler, store) == 3
+    assert [d.draft_id for d in queue.list_drafts()] == [real[0].draft_id]
+
+
+def test_a_real_draft_that_mentions_nothing_of_the_demo_is_kept(tmp_path):
+    queue, scheduler = open_workspace(str(tmp_path / "workspace.json"))
+    edited = generate_drafts(_brief(), ["Email"])[0]
+    edited.revisions[0].author = "Sam"  # hand-written copy is never treated as sample data
+    edited.revisions[0].body = "Field Notes Kit is our competitor."
+    queue.enqueue([edited])
+    assert demo_draft_ids(queue) == set()
+
+
+def test_pre_brand_drafts_belong_to_my_brand_when_it_exists():
+    my_brand = BrandProfile(brand_id=LEGACY_BRAND_ID, name="My brand")
+    legacy = DraftItem()
+    assert belongs_to(legacy, my_brand, LEGACY_BRAND_ID)
+    assert not belongs_to(legacy, BRIGHTWELL, LEGACY_BRAND_ID)
+    assert belongs_to(legacy, BRIGHTWELL)  # no My brand: still shown, never hidden
+
+
+def test_a_new_brand_does_not_show_old_drafts_from_my_brand(window):
+    BriefStore(window.workspace_path.parent).save_brand(BrandGuidelines(voice="Warm"))
+    real = generate_drafts(_brief(), ["Email"])
+    window.queue.enqueue(_old_sample_drafts() + real)
+    window.reload_brands()
+    assert window.active_brand.brand_id == LEGACY_BRAND_ID
+    assert window.draft_view.draft_list.count() == 4  # My brand: everything made before brands
+
+    window.save_brand(BrandProfile(brand_id="kettlewick", name="Kettlewick Tea Co."))
+    assert window.draft_view.draft_list.count() == 0  # nothing leaks into the new brand
+
+    from PySide6.QtWidgets import QMessageBox
+
+    window.select_brand(LEGACY_BRAND_ID)
+    window.answers["Clear demo data?"] = QMessageBox.Yes
+    assert window.clear_demo_data() == 3
+    assert window.draft_view.draft_list.count() == 1
+    assert [d.draft_id for d in window.queue.list_drafts()] == [real[0].draft_id]

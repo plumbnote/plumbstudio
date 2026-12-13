@@ -4,13 +4,19 @@ from __future__ import annotations
 
 from typing import Iterable, List, Optional, Set
 
-from .brief_store import BriefStore
+from .brief_store import LEGACY_BRAND_ID, BriefStore
 from .models import BrandProfile, DraftItem
 from .queue import EditorialQueue
 from .scheduler import LocalSchedulingAdapter
-from .templates import SAMPLE_REVIEWER
+from .templates import SAMPLE_REVIEWER, get_starter_template
 
 DEMO_BRAND_ID = "demo"
+
+# Who approved sample drafts: 1.2.0 onwards, and "sample-lead" in 1.1.0.
+_SAMPLE_REVIEWERS = {SAMPLE_REVIEWER, "sample-lead"}
+_DEMO_BRIEF = (get_starter_template("field-notes-demo") or {}).get("brief", {})
+# Text only the demo campaign's generated copy contains (Field Notes Kit is a made-up product).
+_DEMO_MARKERS = tuple(m for m in (_DEMO_BRIEF.get("product"), _DEMO_BRIEF.get("benefit")) if m)
 
 
 def demo_brand() -> BrandProfile:
@@ -26,36 +32,54 @@ def demo_brand() -> BrandProfile:
     )
 
 
-def belongs_to(draft: DraftItem, brand: Optional[BrandProfile]) -> bool:
+def belongs_to(draft: DraftItem, brand: Optional[BrandProfile], legacy_owner: str = "") -> bool:
     """Whether ``draft`` is shown while ``brand`` is selected.
 
-    Drafts made before brands existed (no ``brand_id``) show under every real brand, so an
-    existing workspace looks the same; the demo brand shows only its own drafts.
+    Drafts made before brands existed (no ``brand_id``) belong to ``legacy_owner`` (the
+    "My brand" carried over from brand.json) when there is one, else to every real brand,
+    so they are never hidden. The demo brand shows only its own drafts.
     """
     if brand is None:
         return True
     if draft.brand_id == brand.brand_id:
         return True
-    return not draft.brand_id and not brand.demo
+    if draft.brand_id or brand.demo:
+        return False
+    return not legacy_owner or brand.brand_id == legacy_owner
 
 
-def drafts_for(drafts: Iterable[DraftItem], brand: Optional[BrandProfile]) -> List[DraftItem]:
-    return [draft for draft in drafts if belongs_to(draft, brand)]
+def drafts_for(
+    drafts: Iterable[DraftItem], brand: Optional[BrandProfile], legacy_owner: str = ""
+) -> List[DraftItem]:
+    return [draft for draft in drafts if belongs_to(draft, brand, legacy_owner)]
+
+
+def legacy_owner(brands: Iterable[BrandProfile]) -> str:
+    """The brand that pre-brand drafts belong to: "My brand" if the workspace has it, else ""."""
+    return LEGACY_BRAND_ID if any(b.brand_id == LEGACY_BRAND_ID for b in brands) else ""
+
+
+def _is_old_sample(draft: DraftItem) -> bool:
+    """A sample draft loaded by a release before brands: a sample approval, or the demo's copy."""
+    if draft.approved_by in _SAMPLE_REVIEWERS or any(n.author in _SAMPLE_REVIEWERS for n in draft.review_notes):
+        return True
+    first = draft.revisions[0] if draft.revisions else None
+    if first is None or first.author != "generator":
+        return False
+    text = f"{first.subject or ''}\n{first.body}"
+    return any(marker in text for marker in _DEMO_MARKERS)
 
 
 def demo_draft_ids(queue: EditorialQueue) -> Set[str]:
     """Drafts of the demo brand, plus sample drafts loaded by releases before brands.
 
-    Old sample loads are found by their sample approval (SAMPLE_REVIEWER, which no real
-    reviewer is called) and the drafts generated from the same brief.
+    Old sample loads are found by their sample approval (no real reviewer has those names)
+    or by the demo campaign's generated copy (the made-up "Field Notes Kit"), plus every
+    draft generated from the same brief.
     """
     drafts = queue.list_drafts()
     ids = {d.draft_id for d in drafts if d.brand_id == DEMO_BRAND_ID}
-    sample_briefs = {
-        d.brief_id
-        for d in drafts
-        if not d.brand_id and any(note.author == SAMPLE_REVIEWER for note in d.review_notes)
-    }
+    sample_briefs = {d.brief_id for d in drafts if not d.brand_id and _is_old_sample(d)}
     ids |= {d.draft_id for d in drafts if not d.brand_id and d.brief_id in sample_briefs}
     return ids
 

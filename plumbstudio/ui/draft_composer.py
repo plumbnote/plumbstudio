@@ -103,6 +103,7 @@ class DraftComposerWidget(QWidget):
         self._scheduler = scheduler
         self._theme_mode = theme_mode
         self._brand: Optional[BrandProfile] = None
+        self._legacy_owner = ""  # the brand that drafts made before brands belong to
         self._undo_stack = undo_stack or QUndoStack(self)
         self._current_draft_id: Optional[str] = None
         self._loaded = ("", "")  # (subject, body) as last loaded from the queue
@@ -686,16 +687,16 @@ class DraftComposerWidget(QWidget):
         self._load_draft(self._selected_draft())
         return True
 
-    def set_brand(self, brand: Optional[BrandProfile]) -> None:
+    def set_brand(self, brand: Optional[BrandProfile], legacy_owner: str = "") -> None:
         """Show only this brand's drafts (and drafts made before brands, under a real brand)."""
-        if brand == self._brand:
+        if (brand, legacy_owner) == (self._brand, self._legacy_owner):
             return
-        self._brand = brand
+        self._brand, self._legacy_owner = brand, legacy_owner
         self.refresh_channel_filter()
         self.refresh_queue_list()
 
     def _brand_drafts(self, status: Optional[str] = None, channel: Optional[str] = None) -> List[DraftItem]:
-        return drafts_for(self._queue.list_drafts(status=status, channel=channel), self._brand)
+        return drafts_for(self._queue.list_drafts(status=status, channel=channel), self._brand, self._legacy_owner)
 
     def refresh_channel_filter(self) -> None:
         current = self.channel_filter.currentData()
