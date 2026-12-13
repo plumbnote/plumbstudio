@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
@@ -24,8 +24,6 @@ from plumbstudio.checklist import ReviewChecklistStore
 class PrePublishChecklistWidget(QGroupBox):
     """Interactive checklist persisted in the active workspace directory."""
 
-    checklist_changed = Signal(bool)  # emits is_ready()
-
     def __init__(
         self,
         workspace_dir: str | Path,
@@ -35,6 +33,9 @@ class PrePublishChecklistWidget(QGroupBox):
         self._store = ReviewChecklistStore(workspace_dir)
         self.setObjectName("prePublishChecklist")
         self.setAccessibleName("Pre-publish review checklist")
+        self.setToolTip(
+            "A reminder list for this workspace. It does not block scheduling or marking posted."
+        )
 
         self.summary_label = QLabel()
         self.summary_label.setObjectName("checklistSummaryLabel")
@@ -81,7 +82,7 @@ class PrePublishChecklistWidget(QGroupBox):
         self.items_list.blockSignals(True)
         self.items_list.clear()
         for item in self._store.items:
-            tag = " [required]" if item.required else " [optional]"
+            tag = " [key]" if item.required else " [optional]"
             lw_item = QListWidgetItem(f"{item.label}{tag}")
             lw_item.setFlags(lw_item.flags() | Qt.ItemIsUserCheckable)
             lw_item.setCheckState(Qt.Checked if item.checked else Qt.Unchecked)
@@ -98,7 +99,6 @@ class PrePublishChecklistWidget(QGroupBox):
         if label is None:
             self.add_input.clear()
         self.refresh()
-        self.checklist_changed.emit(self._store.is_ready())
         return created.item_id
 
     def remove_selected_item(self) -> bool:
@@ -109,7 +109,6 @@ class PrePublishChecklistWidget(QGroupBox):
         removed = self._store.remove_item(str(item_id))
         if removed:
             self.refresh()
-            self.checklist_changed.emit(self._store.is_ready())
         return removed
 
     def _on_item_changed(self, lw_item: QListWidgetItem) -> None:
@@ -118,4 +117,3 @@ class PrePublishChecklistWidget(QGroupBox):
         if item_id:
             self._store.toggle_item(str(item_id), checked)
             self.summary_label.setText(self._store.completion_summary())
-            self.checklist_changed.emit(self._store.is_ready())

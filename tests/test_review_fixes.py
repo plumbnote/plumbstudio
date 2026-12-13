@@ -202,8 +202,8 @@ def test_past_schedule_times_are_refused_unless_allowed(tmp_path, capsys):
     assert "--allow-past" in capsys.readouterr().err
     record = scheduler.schedule(draft, FUTURE)
     with pytest.raises(ValueError, match="in the past"):
-        scheduler.reschedule(record.schedule_id, "2020-01-01T00:00:00Z")
-    assert scheduler.reschedule(record.schedule_id, "2020-01-01T00:00:00Z", allow_past=True).scheduled_for.startswith("2020")
+        scheduler.reschedule(record.schedule_id, "2020-01-01T00:00:00Z", drafts=queue.drafts)
+    assert scheduler.reschedule(record.schedule_id, "2020-01-01T00:00:00Z", allow_past=True, drafts=queue.drafts).scheduled_for.startswith("2020")
 
 
 def test_atomic_write_retries_a_locked_target_and_never_leaves_a_tmp_file(tmp_path, monkeypatch):

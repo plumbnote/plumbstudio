@@ -63,7 +63,7 @@ def test_campaign_markdown_and_html_export(tmp_path):
 
     scheduler = LocalSchedulingAdapter(str(tmp_path / "schedules.json"))
     rec = scheduler.schedule(drafts[0], "2099-12-01T10:00:00Z")
-    scheduler.mark_delivered(rec.schedule_id, receipt="ok-1")
+    scheduler.mark_delivered(rec.schedule_id, drafts=queue.drafts, receipt="ok-1")
 
     md = export_campaign_markdown(queue.list_drafts(), schedules=scheduler.list_schedules())
     assert "# PlumbStudio Campaign Export" in md

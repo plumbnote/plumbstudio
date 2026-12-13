@@ -127,7 +127,7 @@ class TestScheduler(unittest.TestCase):
         schedule = self.scheduler.schedule(draft, "2099-12-01T10:00:00Z")
         schedule_id = schedule.schedule_id
 
-        delivered = self.scheduler.mark_delivered(schedule_id, receipt="receipt-123")
+        delivered = self.scheduler.mark_delivered(schedule_id, drafts=self.queue.drafts, receipt="receipt-123")
 
         self.assertEqual(delivered.status, "delivered")
         self.assertIsNotNone(delivered.delivered_at)
@@ -158,7 +158,7 @@ class TestScheduler(unittest.TestCase):
         schedule2 = self.scheduler.schedule(draft2, future)
 
         # Deliver due
-        delivered = self.scheduler.deliver_due()
+        delivered = self.scheduler.deliver_due(drafts=self.queue.drafts)
 
         self.assertEqual(len(delivered), 1)
         self.assertEqual(delivered[0].schedule_id, schedule1.schedule_id)
@@ -178,7 +178,7 @@ class TestScheduler(unittest.TestCase):
 
         # Deliver as of 3 hours from now (should be due)
         as_of = (datetime.utcnow() + timedelta(hours=3)).isoformat() + "Z"
-        delivered = self.scheduler.deliver_due(as_of=as_of)
+        delivered = self.scheduler.deliver_due(as_of=as_of, drafts=self.queue.drafts)
 
         self.assertEqual(len(delivered), 1)
         self.assertEqual(delivered[0].status, "delivered")
@@ -191,7 +191,7 @@ class TestScheduler(unittest.TestCase):
 
         # This is not directly tested in scheduler - it's done via CLI
         # But we can test mark_delivered directly
-        delivered = self.scheduler.mark_delivered(schedule_id)
+        delivered = self.scheduler.mark_delivered(schedule_id, drafts=self.queue.drafts)
         self.assertEqual(delivered.status, "delivered")
 
     def test_list_schedules_filter_by_channel(self):
@@ -218,7 +218,7 @@ class TestScheduler(unittest.TestCase):
         scheduled = self.scheduler.list_schedules(status="scheduled")
         self.assertEqual(len(scheduled), 1)
 
-        self.scheduler.mark_delivered(schedule.schedule_id)
+        self.scheduler.mark_delivered(schedule.schedule_id, drafts=self.queue.drafts)
         delivered = self.scheduler.list_schedules(status="delivered")
         self.assertEqual(len(delivered), 1)
 

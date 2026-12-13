@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 # Absolute imports: PyInstaller runs this file as a top-level script.
 from plumbstudio import __version__
-from plumbstudio.queue import DEFAULT_WORKSPACE
+from plumbstudio.queue import default_workspace_path
 from plumbstudio.ui.icons import app_icon
 from plumbstudio.ui.main_window import PlumbStudioMainWindow
 from plumbstudio.ui.theme import apply_theme
@@ -33,10 +33,10 @@ def resolve_workspace(
         if p.is_dir() or (not p.exists() and p.suffix.lower() != ".json"):
             return p / "workspace.json"
         return p
-    local = Path(DEFAULT_WORKSPACE)
-    if getattr(sys, "frozen", False) and not local.exists():
-        return Path.home() / DEFAULT_WORKSPACE
-    return local
+    path, notice = default_workspace_path()
+    if notice:
+        print(f"plumbstudio: {notice}", file=sys.stderr)
+    return path
 
 
 def configure_high_dpi() -> None:
@@ -78,16 +78,32 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     app.setWindowIcon(app_icon())
     apply_theme(app, "dark")
 
+    def show_uncaught(exc_type, exc, tb):
+        # A refused save (e.g. the file changed on disk) must reach the user, not only stderr.
+        sys.__excepthook__(exc_type, exc, tb)
+        if issubclass(exc_type, (ValueError, OSError)):
+            QMessageBox.warning(QApplication.activeWindow(), "PlumbStudio", str(exc))
+
+    sys.excepthook = show_uncaught
+
     workspace = resolve_workspace(args.workspace, open_campaign=args.open_campaign)
     try:
         window = PlumbStudioMainWindow(workspace_path=str(workspace))
-        if args.import_brief:
-            window.import_brief_on_launch(args.import_brief)
     except Exception as exc:  # unreadable or corrupt workspace files
+        # The window never opened, so its File menu is out of reach: say how to get there.
         QMessageBox.critical(
-            None, "PlumbStudio", f"Could not open workspace {workspace}:\n{exc}"
+            None,
+            "PlumbStudio",
+            f"Could not open workspace {workspace}:\n{exc}\n\n"
+            "To get going: move that file aside, or start with another workspace "
+            "(plumbstudio-gui --workspace <new file>) and use File > Restore workspace there.",
         )
         return 1
+    if args.import_brief:
+        try:
+            window.import_brief_on_launch(args.import_brief)
+        except Exception as exc:  # a bad brief file is not a bad workspace
+            QMessageBox.warning(window, "Import brief", f"Could not import brief {args.import_brief}:\n{exc}")
     window.show()
     if args.smoke_test:
         app.processEvents()

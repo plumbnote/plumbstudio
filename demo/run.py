@@ -12,10 +12,10 @@ Nothing is published anywhere: PlumbStudio schedules and exports, it does not po
 from __future__ import annotations
 
 import argparse
-import json
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -27,16 +27,26 @@ from plumbstudio.exporter import write_campaign_html, write_campaign_markdown  #
 from plumbstudio.generator import DEFAULT_CHANNELS, generate_drafts  # noqa: E402
 from plumbstudio.importer import load_brief  # noqa: E402
 from plumbstudio.models import status_label  # noqa: E402
-from plumbstudio.queue import EditorialQueue  # noqa: E402
-from plumbstudio.scheduler import LocalSchedulingAdapter  # noqa: E402
+from plumbstudio.queue import open_workspace  # noqa: E402
 
-# Fixed dates keep the demo output the same on every run.
-POST_TIMES = {
-    "Email": "2027-01-11T09:00:00Z",
-    "Social": "2027-01-11T12:30:00Z",
-    "LinkedIn": "2027-01-12T08:00:00Z",
-    "Blog": "2027-01-13T10:00:00Z",
+# Posting slots as (days after the chosen Monday, "HH:MM" UTC). The Monday is
+# relative to today, so the demo never schedules in the past; same output all day.
+POST_SLOTS = {
+    "Email": (0, "09:00"),
+    "Social": (0, "12:30"),
+    "LinkedIn": (1, "08:00"),
+    "Blog": (2, "10:00"),
 }
+
+
+def post_times(now: datetime | None = None) -> dict:
+    """ISO-8601 UTC posting times for each channel, starting on the Monday 8-14 days ahead."""
+    today = (now or datetime.now(timezone.utc)).date()
+    monday = today + timedelta(days=7 + (7 - today.weekday()))
+    return {
+        channel: f"{monday + timedelta(days=offset)}T{hhmm}:00Z"
+        for channel, (offset, hhmm) in POST_SLOTS.items()
+    }
 
 
 def step(number: int, title: str) -> None:
@@ -50,12 +60,13 @@ def show_checks(revision) -> None:
 
 def run(folder: Path) -> Path:
     workspace = folder / "workspace.json"
-    queue = EditorialQueue(str(workspace))
-    scheduler = LocalSchedulingAdapter(str(folder / "schedules.json"))
+    queue, scheduler = open_workspace(str(workspace))
+    store = store_for_workspace(workspace)
 
     step(1, "Product brief")
     brief = load_brief(ROOT / "brief.json")
-    store_for_workspace(workspace).save_brief(brief)
+    store.save_brief(brief)
+    store.save_brand(brief.brand)
     print(f"   Product:  {brief.product}\n   Audience: {brief.audience}\n   Benefit:  {brief.benefit}")
     print(f"   CTA:      {brief.cta}\n   Facts:    {'; '.join(brief.product_facts)}")
     print(f"   Brand:    voice '{brief.brand.voice}', banned terms {brief.brand.banned_terms}")
@@ -104,8 +115,9 @@ def run(folder: Path) -> Path:
         print(f"   {draft.channel}: approved v{draft.approved_revision} by {draft.approved_by}")
 
     step(5, "Schedule (a plan, not a publish)")
+    times = post_times()
     for draft in drafts:
-        record = scheduler.schedule(draft, POST_TIMES[draft.channel])
+        record = scheduler.schedule(draft, times[draft.channel])
         print(f"   {draft.channel}: {record.scheduled_for} [{status_label(record.status)}]")
     queue.save()
 
@@ -121,18 +133,23 @@ def run(folder: Path) -> Path:
 
     step(7, "Backup and restore round trip")
     backup = folder / "backup.zip"
-    file_map = {"briefs.json": store_for_workspace(workspace).briefs_path}
-    manifest = export_workspace_backup(folder, backup, file_map=file_map)
+    originals = {
+        "workspace.json": workspace,
+        "schedules.json": scheduler.workspace_path,
+        "briefs.json": store.briefs_path,
+        "brand.json": store.brand_path,
+    }
+    manifest = export_workspace_backup(folder, backup, file_map=originals)
     with tempfile.TemporaryDirectory() as scratch:
         restored_dir = Path(scratch)
-        restore_workspace_backup(backup, restored_dir, file_map={"briefs.json": restored_dir / "briefs.json"})
-        restored = EditorialQueue(str(restored_dir / "workspace.json"))
-        same = json.dumps({k: v.to_dict() for k, v in restored.drafts.items()}, sort_keys=True) == json.dumps(
-            {k: v.to_dict() for k, v in queue.drafts.items()}, sort_keys=True
-        )
+        restored = {name: restored_dir / name for name in originals}
+        restore_workspace_backup(backup, restored_dir, file_map=restored)
+        # Every file byte for byte, not just the drafts.
+        same = all(restored[name].read_bytes() == path.read_bytes() for name, path in originals.items())
     if not same:
         raise SystemExit("restored workspace differs from the original")
-    print(f"   backup.zip holds {len(manifest['files'])} files; restored copy matches: {same}")
+    print(f"   backup.zip holds {len(manifest['files'])} files ({', '.join(sorted(manifest['files']))}); "
+          f"restored copy matches byte for byte: {same}")
 
     print(
         f"\nDone: {len(drafts)} drafts approved and scheduled, nothing published "

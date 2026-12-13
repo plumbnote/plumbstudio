@@ -226,53 +226,32 @@ def get_provider(
     return _match_provider(providers, name)
 
 
+class AIUnavailable(Exception):
+    """Why AI copy could not be produced. The message never contains the API key."""
+
+
 def generate_channel_copy_ai(
     brief: Any,
     channel: str,
     provider: Optional[str] = None,
     path: Optional[str] = None,
-    provider_name: Optional[str] = None,
-    providers_path: Optional[str] = None,
+    failures: Optional[Dict[str, str]] = None,
 ) -> Tuple[str, Optional[str]]:
-    """Generate channel copy with the configured provider.
+    """Generate channel copy with the configured provider, or fall back to the local template.
 
-    Any missing config, missing key, or HTTP failure falls back to the local
-    template. This function does not raise for those cases and does not log secrets.
-    ``provider_name`` and ``providers_path`` are accepted as aliases of
-    ``provider`` and ``path``.
+    Missing config, a missing key, HTTP and network failures and unusable replies
+    fall back to the template without raising; the reason is stored in
+    ``failures[channel]`` when a dict is passed, so the user can be told why.
     """
-    if provider is None:
-        provider = provider_name
-    if path is None:
-        path = providers_path
     try:
-        generated = _try_generate(brief, channel, provider, path)
-        if generated is not None:
-            return generated
-    except Exception:
-        pass
+        return _try_generate(brief, channel, provider, path)
+    except AIUnavailable as exc:
+        reason = str(exc)
+    except Exception as exc:  # an unexpected payload must not stop generation
+        reason = f"unexpected error ({type(exc).__name__})"
+    if failures is not None:
+        failures[channel] = reason
     return _template_copy(brief, channel)
-
-
-def generate_drafts(
-    brief: Any,
-    channels: Optional[List[str]] = None,
-    provider: Optional[str] = None,
-    path: Optional[str] = None,
-) -> List[Any]:
-    """Build draft items with AI copy, falling back per channel inside generation."""
-    from .generator import generate_drafts as generate_local
-
-    provider_name = provider
-    if provider_name is not None and not isinstance(provider_name, str):
-        provider_name = getattr(provider_name, "id", None)
-    return generate_local(
-        brief,
-        channels=channels,
-        use_ai=True,
-        provider_name=provider_name,
-        providers_path=path,
-    )
 
 
 def _template_copy(brief: Any, channel: str) -> Tuple[str, Optional[str]]:
@@ -286,40 +265,40 @@ def _try_generate(
     channel: str,
     provider_name: Optional[str],
     path: Optional[str],
-) -> Optional[Tuple[str, Optional[str]]]:
+) -> Tuple[str, Optional[str]]:
     config_path = _resolve_path(path)
     provider = get_provider(provider_name, path)
-    if provider is None or not provider.base_url:
-        return None
-    if not _url_is_allowed(provider.base_url):
-        return None
+    if provider is None:
+        raise AIUnavailable("no AI provider is set up in PlumbCenter")
+    if not provider.base_url or not _url_is_allowed(provider.base_url):
+        raise AIUnavailable(f"provider {provider.id} has no usable base URL (https, or http to this machine)")
 
     api_key = _resolve_api_key(provider, config_path)
     if provider.needs_key and not api_key:
-        return None
+        raise AIUnavailable(f"no API key found for {provider.id}; save one in PlumbCenter")
 
     request = _build_request(provider, brief, channel, api_key)
     if request is None:
-        return None
+        raise AIUnavailable(f"provider type {provider.type!r} is not supported")
 
     try:
         raw = _read_response(request)
-    except Exception:
-        return None
+    except urllib.error.HTTPError as exc:
+        raise AIUnavailable(f"{provider.id} answered HTTP {exc.code}") from None
+    except urllib.error.URLError as exc:
+        raise AIUnavailable(f"could not reach {provider.id} ({_redact(str(exc.reason), api_key or '')})") from None
+    except (OSError, ValueError) as exc:  # timeouts, TLS and socket errors
+        raise AIUnavailable(f"could not reach {provider.id} ({type(exc).__name__})") from None
 
     text = _extract_text(provider.type, raw)
+    if not text:
+        raise AIUnavailable(f"{provider.id} sent no usable reply (not an API response, or an error)")
     if api_key:
         text = _redact(text, api_key)
     parsed = _parse_copy(text, channel)
     if parsed is None:
-        return None
+        raise AIUnavailable(f"{provider.id} reply had no JSON object with a body")
     body, subject = parsed
-    if api_key:
-        body = _redact(body, api_key)
-        if subject:
-            subject = _redact(subject, api_key)
-    if not body.strip():
-        return None
     return body, subject
 
 
@@ -494,6 +473,10 @@ def _resolve_api_key(provider: Provider, config_path: Path) -> Optional[str]:
         key = _keyring_get(KEYRING_SERVICE, provider.id)
         if key:
             return key
+        # PlumbCenter may record "keyring" but fall back to a DPAPI file when no keyring works.
+        key = _dpapi_key(provider, config_path)
+        if key:
+            return key
     return _env_key(provider)
 
 
@@ -512,26 +495,39 @@ def _dpapi_key(provider: Provider, config_path: Path) -> Optional[str]:
     return None
 
 
+def _secret_filename(provider_id: str) -> Optional[str]:
+    """PlumbCenter's file name for a secret (same rule as its ``_safe_filename``).
+
+    Characters outside ``[A-Za-z0-9._-]`` become ``_``, so an id can never walk out
+    of the secrets folder; None when nothing usable is left.
+    """
+    slug = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in provider_id).strip("._")
+    return slug or None
+
+
 def _read_dpapi_file(provider_id: str, config_path: Path) -> Optional[bytes]:
+    name = _secret_filename(provider_id)
+    if name is None:
+        return None
     roots = [config_path.parent]
     home = os.environ.get("PLUMBNOTE_HOME")
-    roots.append(Path(home) if home else Path.home() / ".plumbnote")
-    seen = set()
+    roots.append(Path(home).expanduser() if home else Path.home() / ".plumbnote")
+    # Contract name first (secrets/<id>.bin, what PlumbCenter writes today), then the
+    # legacy names, so a leftover .dpapi never serves a key that has since been replaced.
+    candidates = [root / "secrets" / f"{name}.bin" for root in roots]
     for root in roots:
-        for candidate in (
-            root / "secrets" / f"{provider_id}.dpapi",
-            root / "secrets" / f"{provider_id}.bin",
-            root / f"{provider_id}.dpapi",
-        ):
-            marker = str(candidate)
-            if marker in seen:
-                continue
-            seen.add(marker)
-            try:
-                if candidate.is_file():
-                    return candidate.read_bytes()
-            except OSError:
-                continue
+        candidates += [root / "secrets" / f"{name}.dpapi", root / f"{name}.dpapi"]
+    seen = set()
+    for candidate in candidates:
+        marker = str(candidate)
+        if marker in seen:
+            continue
+        seen.add(marker)
+        try:
+            if candidate.is_file():
+                return candidate.read_bytes()
+        except OSError:
+            continue
     return None
 
 
@@ -615,7 +611,7 @@ def _build_request(
         url = _anthropic_url(provider.base_url)
         payload = {
             "model": provider.default_model,
-            "max_tokens": 800,
+            "max_tokens": 4096,  # a Blog post (4,000 characters) plus JSON must not be cut off
             "messages": [{"role": "user", "content": prompt}],
         }
         headers = {
@@ -729,13 +725,19 @@ def _urlopen(request: urllib.request.Request, timeout: float):
 
 
 class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Refuse redirects that would send the provider key to another host."""
+    """Refuse redirects that would send the provider key anywhere else.
+
+    Scheme, host and port must all stay the same (no https->http downgrade,
+    no other port on the same host).
+    """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
         old = urllib.parse.urlsplit(req.full_url)
-        new = urllib.parse.urlsplit(newurl)
-        if (old.hostname or "").lower() != (new.hostname or "").lower():
-            raise urllib.error.URLError("refusing cross-host redirect")
+        new = urllib.parse.urlsplit(urllib.parse.urljoin(req.full_url, newurl))
+        if (old.scheme, (old.hostname or "").lower(), old.port) != (
+            new.scheme, (new.hostname or "").lower(), new.port
+        ):
+            raise urllib.error.URLError("refusing a redirect to another origin")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -746,9 +748,9 @@ def _extract_text(provider_type: str, raw: str) -> str:
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
-        return raw
+        return ""  # a proxy or captive-portal page is not model output
     if not isinstance(payload, dict):
-        return raw
+        return ""
     if payload.get("error"):
         return ""
     if provider_type == "anthropic":
@@ -796,10 +798,6 @@ def _parse_copy(text: str, channel: str) -> Optional[Tuple[str, Optional[str]]]:
         if channel in ("Social", "LinkedIn"):
             subject_out = subject_out or None
         return data["body"].strip(), subject_out
-
-    if cleaned and not cleaned.startswith("{"):
-        subject = None
-        return cleaned, subject
     return None
 
 

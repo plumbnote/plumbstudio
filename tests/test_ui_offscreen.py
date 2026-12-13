@@ -131,7 +131,7 @@ def _approved_board(queue, schedules, minutes=-5):
     now = datetime.now(timezone.utc)
     schedule_id = board.schedule_draft_id(draft_id, (now + timedelta(hours=1)).isoformat())
     # Already-due items need the explicit opt-in; the board itself refuses past times.
-    scheduler.reschedule(schedule_id, (now + timedelta(minutes=minutes)).isoformat(), allow_past=True)
+    scheduler.reschedule(schedule_id, (now + timedelta(minutes=minutes)).isoformat(), allow_past=True, drafts=queue.drafts)
     board.refresh()
     return board, scheduler, draft_id, schedule_id
 

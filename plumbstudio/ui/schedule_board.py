@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbstudio.models import ScheduleRecord, status_label
+from plumbstudio.models import ScheduleRecord, preview_text, status_label
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.scheduler import LocalSchedulingAdapter, parse_utc as _parse_utc
 from plumbstudio.ui.checklist_widget import PrePublishChecklistWidget
@@ -58,7 +58,7 @@ class ScheduleBoardWidget(QWidget):
 
         self.draft_selector = QComboBox()
         self.draft_selector.setObjectName("scheduleDraftSelector")
-        self.draft_selector.setPlaceholderText("No approved drafts yet")
+        self.draft_selector.setPlaceholderText("No approved drafts waiting to be scheduled")
         self.schedule_datetime = QDateTimeEdit()
         self.schedule_datetime.setTimeZone(QTimeZone(b"UTC"))
         self.schedule_datetime.setDisplayFormat("yyyy-MM-dd HH:mm 'UTC'")
@@ -102,6 +102,9 @@ class ScheduleBoardWidget(QWidget):
         self.calendar = QCalendarWidget()
         self.calendar.setObjectName("scheduleCalendar")
         self.calendar.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
+        # Weekends in red carry no meaning here; only scheduled days are highlighted.
+        for weekend in (Qt.Saturday, Qt.Sunday):
+            self.calendar.setWeekdayTextFormat(weekend, self.calendar.weekdayTextFormat(Qt.Monday))
         self.show_all_btn = QPushButton("Show all dates")
         self.show_all_btn.setObjectName("secondaryButton")
         self.filter_label = QLabel()
@@ -210,7 +213,7 @@ class ScheduleBoardWidget(QWidget):
         self.draft_selector.clear()
         for draft in self._queue.list_drafts(status="approved"):
             rev = draft.latest_revision
-            preview = " ".join((rev.subject or rev.body).split())[:50] if rev else ""
+            preview = preview_text(rev.subject or rev.body, 50) if rev else ""
             self.draft_selector.addItem(
                 f"{draft.channel} · {preview} ({draft.draft_id})", draft.draft_id
             )
@@ -269,7 +272,7 @@ class ScheduleBoardWidget(QWidget):
             values = [
                 parsed.strftime("%Y-%m-%d %H:%M") if parsed else record.scheduled_for,
                 record.channel,
-                record.draft_id,
+                self._draft_label(record.draft_id),
                 f"v{record.revision}",
                 status_label(record.status),
                 record.schedule_id,
@@ -286,6 +289,14 @@ class ScheduleBoardWidget(QWidget):
             if record.schedule_id == selected:
                 self.table.selectRow(row)
         self.table.blockSignals(False)
+
+    def _draft_label(self, draft_id: str) -> str:
+        """First words of the draft, so a row is recognisable without its 8-character id."""
+        draft = self._queue.get_draft(draft_id)
+        rev = draft.latest_revision if draft else None
+        if rev is None:
+            return draft_id
+        return f"{preview_text(rev.subject or rev.body, 40)} ({draft_id})"
 
     def _update_actions(self) -> None:
         record = self._scheduler.schedules.get(self._selected_schedule_id() or "")
@@ -312,6 +323,7 @@ class ScheduleBoardWidget(QWidget):
         draft = self._queue.get_draft(draft_id)
         if not draft:
             raise ValueError(f"Draft {draft_id} not found")
+        self._queue.check_unchanged(self._scheduler)
         record = self._scheduler.schedule(draft, when)
         self._queue.save()
         self.refresh()
@@ -330,43 +342,13 @@ class ScheduleBoardWidget(QWidget):
             return
         self.status_message.emit(f"Scheduled draft {draft_id}.")
 
-    def _is_stale(self, record: ScheduleRecord) -> bool:
-        """True when the scheduled revision no longer holds an approval."""
-        draft = self._queue.get_draft(record.draft_id)
-        return (
-            draft is None
-            or draft.status in ("awaiting_review", "changes_requested")
-            or draft.approved_revision != record.revision
-        )
-
-    def _cancel_stale(self) -> int:
-        stale = [
-            r
-            for r in self._scheduler.list_schedules(status="scheduled")
-            if self._is_stale(r)
-        ]
-        for record in stale:
-            self._scheduler.mark_failed(
-                record.schedule_id,
-                "Not posted: the scheduled revision is no longer approved.",
-            )
-        return len(stale)
-
-    def _mark_drafts_delivered(self, records) -> None:
-        changed = False
-        for record in records:
-            draft = self._queue.get_draft(record.draft_id)
-            if draft:
-                draft.status = "delivered"
-                changed = True
-        if changed:
-            self._queue.save()
-
     def _run_due(self) -> None:
         try:
-            blocked = self._cancel_stale()
-            delivered = self._scheduler.deliver_due()
-            self._mark_drafts_delivered(delivered)
+            self._queue.check_unchanged(self._scheduler)
+            # The core fails stale schedules first and never posts them.
+            blocked = self._scheduler.cancel_stale(self._queue.drafts)
+            delivered = self._scheduler.deliver_due(drafts=self._queue.drafts)
+            self._queue.save()
         except (OSError, ValueError, TypeError) as exc:
             # TypeError: the core cannot compare timestamps saved without a zone.
             self.refresh()
@@ -377,7 +359,7 @@ class ScheduleBoardWidget(QWidget):
         self.schedules_changed.emit()
         message = f"Marked {len(delivered)} due item(s) as posted (nothing was sent)."
         if blocked:
-            message += f" Blocked {blocked} whose revision is no longer approved."
+            message += f" Blocked {len(blocked)} whose revision is no longer approved."
         self.status_message.emit(message)
 
     def _mark_delivered(self) -> None:
@@ -385,17 +367,12 @@ class ScheduleBoardWidget(QWidget):
         if record is None or record.status != "scheduled":
             self.status_message.emit("Select a scheduled item to mark as posted.")
             return
-        if self._is_stale(record):
-            QMessageBox.warning(
-                self,
-                "Mark posted",
-                "The scheduled revision is no longer approved.",
-            )
-            return
         try:
-            record = self._scheduler.mark_delivered(record.schedule_id)
-            self._mark_drafts_delivered([record])
+            self._queue.check_unchanged(self._scheduler)
+            record = self._scheduler.mark_delivered(record.schedule_id, drafts=self._queue.drafts)
+            self._queue.save()
         except (OSError, ValueError) as exc:
+            self.refresh()
             QMessageBox.warning(self, "Mark posted failed", str(exc))
             return
         self.refresh()
@@ -410,7 +387,9 @@ class ScheduleBoardWidget(QWidget):
             return None
         new_when = when or self.scheduled_for_iso()
         try:
-            record = self._scheduler.reschedule(schedule_id, new_when)
+            self._queue.check_unchanged(self._scheduler)
+            record = self._scheduler.reschedule(schedule_id, new_when, drafts=self._queue.drafts)
+            self._queue.save()  # a revived record makes its draft scheduled again
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Reschedule failed", str(exc))
             return None
@@ -443,7 +422,7 @@ class ScheduleBoardWidget(QWidget):
             return
         try:
             writer(path)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Export failed", str(exc))
             return
         self.status_message.emit(f"Exported schedule to {path}")

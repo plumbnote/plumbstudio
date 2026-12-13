@@ -33,6 +33,7 @@ from plumbstudio import providers
 from plumbstudio.generator import DEFAULT_CHANNELS, generate_drafts
 from plumbstudio.models import BrandGuidelines, Brief, DraftItem
 from plumbstudio.presets import BrandPreset, PresetManager
+from plumbstudio._io import StaleFileError
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.templates import get_starter_template, list_starter_templates
 from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
@@ -562,6 +563,8 @@ class BriefWorkspaceWidget(QWidget):
         provider = self.provider_combo.currentData()
         job["provider"] = provider
         if not (job["ai"] and provider):
+            if job["ai"]:
+                job["failures"] = {c: "no AI provider is set up in PlumbCenter" for c in channels}
             job["drafts"] = generate_drafts(brief, channels=channels)
             self._finish(job)
             return
@@ -571,6 +574,8 @@ class BriefWorkspaceWidget(QWidget):
         # Provider calls can take many seconds per channel: keep the UI live.
         providers_path = self._providers_path
 
+        job["failures"] = {}
+
         def work() -> None:
             try:
                 job["drafts"] = generate_drafts(
@@ -579,8 +584,10 @@ class BriefWorkspaceWidget(QWidget):
                     use_ai=True,
                     provider_name=provider,
                     providers_path=providers_path,
+                    ai_failures=job["failures"],
                 )
-            except Exception:  # any provider failure falls back to templates
+            except Exception as exc:  # any provider failure falls back to templates
+                job["failures"] = {c: f"unexpected error ({type(exc).__name__})" for c in channels}
                 job["drafts"] = generate_drafts(brief, channels=channels)
 
         job["thread"] = threading.Thread(target=work, daemon=True)
@@ -629,38 +636,24 @@ class BriefWorkspaceWidget(QWidget):
         self._finish(job)
 
     @staticmethod
-    def _label_ai_drafts(
-        brief: Brief, drafts: List[DraftItem], provider: Optional[str]
-    ) -> List[str]:
-        """Credit AI-written drafts; return channels that used the template.
-
-        The core falls back to the template silently, so compare against it.
-        """
-        template = {
-            d.channel: (d.revisions[0].body, d.revisions[0].subject)
-            for d in generate_drafts(brief, channels=[d.channel for d in drafts])
-        }
-        fallback = []
+    def _label_ai_drafts(drafts: List[DraftItem], provider: Optional[str], failures: dict) -> None:
+        """Credit the drafts the provider wrote; ``failures`` lists the template fallbacks."""
         for draft in drafts:
-            revision = draft.revisions[0]
-            copy = (revision.body, revision.subject)
-            if provider is None or copy == template[draft.channel]:
-                fallback.append(draft.channel)
-            else:
+            if provider is not None and draft.channel not in failures:
+                revision = draft.revisions[0]
                 revision.author = f"ai:{provider}"
                 revision.note = f"Initial draft generated via {provider}"
-        return fallback
 
     def _finish(self, job: dict) -> None:
         """Save the brief and enqueue drafts into the workspace that asked."""
         drafts: List[DraftItem] = job["drafts"]
         notices = []
         if job["ai"]:
-            fallback = self._label_ai_drafts(job["brief"], drafts, job["provider"])
-            if fallback:
-                notices.append(
-                    f"AI unavailable for {', '.join(fallback)}: local template used."
-                )
+            failures = job.get("failures") or {}
+            self._label_ai_drafts(drafts, job["provider"], failures)
+            for reason in dict.fromkeys(failures.values()):
+                channels = [c for c, r in failures.items() if r == reason]
+                notices.append(f"AI unavailable for {', '.join(channels)} ({reason}): local template used.")
         queue = job["queue"]
         # A workspace reopened mid-generation has a newer queue for the same file.
         if (
@@ -680,9 +673,15 @@ class BriefWorkspaceWidget(QWidget):
                 "Brief could not be saved: later revisions get basic checks only."
             )
         try:
-            queue.enqueue(drafts)
-        except OSError as exc:
-            QMessageBox.warning(self, "Save failed", str(exc))
+            try:
+                queue.enqueue(drafts)
+            except StaleFileError:
+                # Another program saved the workspace meanwhile: take its changes, then add ours.
+                queue.load()
+                queue.enqueue(drafts)
+                notices.append("The workspace changed on disk while drafts were generating; its changes were kept.")
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Save failed", f"{exc}\n\nThe generated drafts were not saved.")
             return
         self.last_notice = " ".join(notices)
         self.drafts_generated.emit(len(drafts))

@@ -5,10 +5,14 @@
     Runs PyInstaller in --onedir --windowed mode using packaging/plumbstudio.ico and
     packaging/version_info.txt, bundles assets/ and demo/, and executes an offscreen
     --smoke-test against dist\PlumbStudio\PlumbStudio.exe unless -SkipSmokeTest is passed.
+.PARAMETER Python
+    Interpreter to build with. Defaults to the repo's .venv when it exists, else python on PATH
+    (as on the release runner), so a local build does not pick up a random interpreter.
 #>
 param(
     [switch]$Clean,
-    [switch]$SkipSmokeTest
+    [switch]$SkipSmokeTest,
+    [string]$Python = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,7 +51,12 @@ try {
         "plumbstudio/ui/app.py"
     )
 
-    python @pyinstallerArgs
+    if (-not $Python) {
+        $VenvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+        $Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
+    }
+    Write-Host "Using $Python" -ForegroundColor Cyan
+    & $Python @pyinstallerArgs
     if ($LASTEXITCODE -ne 0) {
         throw "PyInstaller build failed with exit code $LASTEXITCODE"
     }

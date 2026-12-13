@@ -8,7 +8,7 @@ from typing import List, Optional
 from . import __version__
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
-from .queue import EditorialQueue
+from .queue import EditorialQueue, default_workspace_path, open_workspace
 from .scheduler import LocalSchedulingAdapter
 from .brief_store import store_for_workspace
 from .exporter import write_campaign_html, write_campaign_markdown
@@ -20,7 +20,9 @@ def create_parser() -> argparse.ArgumentParser:
         description="PlumbStudio - A draft and approval workflow for marketing teams",
         epilog=(
             "PlumbStudio schedules approved copy and exports it; it does not publish to any "
-            "channel. 'mark-posted' only records that you posted it yourself."
+            "channel. 'mark-posted' only records that you posted it yourself. Exit codes "
+            "(shared by all Plumb apps): 0 success; 1 the check ran and found something; "
+            "2 could not do it (usage, bad or missing input, not found, refused); 130 interrupted."
         ),
     )
     parser.add_argument(
@@ -28,8 +30,10 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--workspace",
-        default=".plumbstudio/workspace.json",
-        help="Path to workspace JSON file (default: .plumbstudio/workspace.json)",
+        help=(
+            "Path to workspace JSON file (default: ~/.plumbstudio/workspace.json, or "
+            ".plumbstudio/workspace.json in the current folder if one already exists there)"
+        ),
     )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -128,14 +132,13 @@ def main(args: Optional[List[str]] = None) -> int:
 
 
 def _dispatch(parsed: argparse.Namespace) -> int:
-    queue = EditorialQueue(parsed.workspace)
-    workspace = Path(parsed.workspace)
+    if not parsed.workspace:
+        path, notice = default_workspace_path()
+        parsed.workspace = str(path)
+        if notice:
+            print(f"plumbstudio: {notice}", file=sys.stderr)
     # Same layout as the desktop app, so both open each other's workspaces.
-    if workspace.name == "workspace.json":
-        schedules_path = workspace.with_name("schedules.json")
-    else:
-        schedules_path = workspace.with_name(f"{workspace.stem}.schedules.json")
-    scheduler = LocalSchedulingAdapter(str(schedules_path))
+    queue, scheduler = open_workspace(parsed.workspace)
 
     if parsed.command == "generate":
         return cmd_generate(parsed, queue)
@@ -168,7 +171,7 @@ def cmd_gui(parsed: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         print(str(exc), file=sys.stderr)
-        return 1
+        return 2
     argv: List[str] = []
     workspace = getattr(parsed, "workspace", None)
     if workspace:
@@ -227,7 +230,7 @@ def cmd_inspect(parsed: argparse.Namespace, queue: EditorialQueue) -> int:
     draft = queue.get_draft(parsed.draft_id)
     if not draft:
         print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
-        return 1
+        return 2
 
     print(f"Draft ID: {draft.draft_id}")
     print(f"Brief ID: {draft.brief_id}")
@@ -291,8 +294,9 @@ def cmd_schedule(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: L
     draft = queue.get_draft(parsed.draft_id)
     if not draft:
         print(f"Draft {parsed.draft_id} not found.", file=sys.stderr)
-        return 1
+        return 2
 
+    queue.check_unchanged(scheduler)
     schedule = scheduler.schedule(draft, parsed.at, allow_past=parsed.allow_past)
     queue.save()
     print(f"Scheduled draft {draft.draft_id} as {schedule.schedule_id}")
@@ -302,37 +306,24 @@ def cmd_schedule(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: L
 
 
 def cmd_deliver(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: LocalSchedulingAdapter) -> int:
+    queue.check_unchanged(scheduler)
     if parsed.schedule_id:
-        schedule = scheduler.schedules.get(parsed.schedule_id)
-        if not schedule:
-            print(f"Schedule {parsed.schedule_id} not found.", file=sys.stderr)
-            return 1
-        scheduler.mark_delivered(parsed.schedule_id)
-        draft = queue.get_draft(schedule.draft_id)
-        if draft:
-            draft.status = "delivered"
-            queue.save()
+        scheduler.mark_delivered(parsed.schedule_id, drafts=queue.drafts)
+        queue.save()
         print(f"Marked schedule {parsed.schedule_id} as posted (recorded only; nothing was sent)")
     elif parsed.all_due:
-        delivered = scheduler.deliver_due(parsed.as_of)
-        if delivered:
-            updated = False
-            for schedule in delivered:
-                draft = queue.get_draft(schedule.draft_id)
-                if draft:
-                    draft.status = "delivered"
-                    updated = True
-                print(
-                    f"Marked schedule {schedule.schedule_id} as posted "
-                    f"(draft {schedule.draft_id}; recorded only, nothing was sent)"
-                )
-            if updated:
-                queue.save()
-        else:
+        delivered = scheduler.deliver_due(parsed.as_of, drafts=queue.drafts)
+        queue.save()
+        for schedule in delivered:
+            print(
+                f"Marked schedule {schedule.schedule_id} as posted "
+                f"(draft {schedule.draft_id}; recorded only, nothing was sent)"
+            )
+        if not delivered:
             print("No due schedules to mark as posted.")
     else:
         print("Either provide a schedule_id or use --all-due", file=sys.stderr)
-        return 1
+        return 2
     return 0
 
 
@@ -371,6 +362,6 @@ def cmd_export(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Loc
         raise ValueError(f"Unsupported export type {target.suffix!r}. Use .md, .html, .ics, .csv or .json.")
     if target.resolve() in (queue.workspace_path.resolve(), scheduler.workspace_path.resolve()):
         raise ValueError("Refusing to export over the live workspace file; choose another name.")
-    writer()
+    writer()  # every writer also refuses PlumbStudio data files by name and content
     print(f"Exported {target}")
     return 0

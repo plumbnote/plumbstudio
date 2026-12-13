@@ -68,12 +68,14 @@ def test_schedule_rejects_an_invalid_time_and_normalises_a_valid_one(tmp_path):
 
 
 def test_due_run_skips_unreadable_times_and_never_claims_sending(tmp_path):
+    queue, draft = _approved_draft(tmp_path)
+    draft.status = "scheduled"
     scheduler = LocalSchedulingAdapter(str(tmp_path / "schedules.json"))
     scheduler.schedules = {
-        "bad": ScheduleRecord(schedule_id="bad", scheduled_for="garbage"),
-        "due": ScheduleRecord(schedule_id="due", scheduled_for="2020-01-01T00:00:00"),
+        "bad": ScheduleRecord(schedule_id="bad", draft_id=draft.draft_id, revision=1, scheduled_for="garbage"),
+        "due": ScheduleRecord(schedule_id="due", draft_id=draft.draft_id, revision=1, scheduled_for="2020-01-01T00:00:00"),
     }
-    marked = scheduler.deliver_due()
+    marked = scheduler.deliver_due(drafts=queue.drafts)
     assert [r.schedule_id for r in marked] == ["due"]
     assert scheduler.schedules["bad"].status == "scheduled"
     assert marked[0].receipt == MANUAL_RECEIPT and "nothing was sent" in MANUAL_RECEIPT
@@ -115,7 +117,7 @@ def test_module_entry_point_returns_the_exit_code(tmp_path):
         capture_output=True,
         text=True,
     )
-    assert result.returncode == 1
+    assert result.returncode == 2
 
 
 def test_cli_custom_workspace_name_keeps_schedules_in_their_own_file(tmp_path, capsys):
@@ -445,7 +447,7 @@ def test_investor_journey_through_the_real_widgets(window, tmp_path):
         brief._channel_checks[channel].setChecked(True)
     assert not brief.ai_toggle.isChecked()  # offline by default
     brief.generate_btn.click()
-    assert window.stack.currentWidget() is drafts
+    assert window.stack.currentWidget().widget() is drafts
     assert {d.channel for d in window.queue.list_drafts()} == set(DEFAULT_CHANNELS)
 
     social = next(d for d in window.queue.list_drafts() if d.channel == "Social")

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
+from ._io import write_json_atomic
 from .importer import load_brand_guidelines, load_brief
 from .models import BrandGuidelines, Brief
 
@@ -122,11 +122,7 @@ class BriefStore:
             raise ValueError(f"Could not read {path.name}: {exc}") from exc
 
     def _write_json(self, path: Path, payload: Any) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(payload, indent=2, ensure_ascii=False)
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        temporary.write_text(text + "\n", encoding="utf-8")
-        os.replace(temporary, path)
+        write_json_atomic(path, payload)
 
 
 def _brief_items(data: Any) -> List[Dict[str, Any]]:

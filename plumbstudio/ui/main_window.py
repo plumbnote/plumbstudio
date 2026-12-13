@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QFrame,
+    QScrollArea,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -34,8 +35,8 @@ from plumbstudio.backup import (
     snapshot_workspace_files,
 )
 from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
-from plumbstudio.queue import EditorialQueue, DEFAULT_WORKSPACE
-from plumbstudio.scheduler import LocalSchedulingAdapter
+from plumbstudio.queue import EditorialQueue, default_workspace_path, open_workspace
+from plumbstudio.scheduler import LocalSchedulingAdapter, schedules_path_for
 from plumbstudio.settings_sync import default_settings_path, load_shared_theme, save_shared_theme
 from plumbstudio.templates import list_starter_templates, populate_sample_workspace
 from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
@@ -54,12 +55,6 @@ NAV_PAGES = (
     ("Schedule", "schedule"),
     ("Settings", "settings"),
 )
-
-
-def _schedules_path_for(workspace_path: Path) -> Path:
-    if workspace_path.name == "workspace.json":
-        return workspace_path.with_name("schedules.json")
-    return workspace_path.with_name(f"{workspace_path.stem}.schedules.json")
 
 
 def _check_workspace_file(path: Path) -> None:
@@ -91,7 +86,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self._ui_state_path = Path(ui_state_path) if ui_state_path is not None else None
         resolved_theme = theme_mode or load_shared_theme(self._settings_path) or "dark"
         self._theme_mode = resolved_theme
-        self._workspace_path = Path(workspace_path or DEFAULT_WORKSPACE)
+        self._workspace_path = Path(workspace_path) if workspace_path else default_workspace_path()[0]
         self._queue, self._scheduler = self._load_workspace(self._workspace_path)
 
         self.setWindowTitle(f"PlumbStudio {__version__}")
@@ -118,13 +113,15 @@ class PlumbStudioMainWindow(QMainWindow):
             theme_mode=self._theme_mode,
             settings_path=self._settings_path,
         )
-        for view in (
-            self.brief_view,
-            self.draft_view,
-            self.schedule_view,
-            self.settings_view,
-        ):
-            self.stack.addWidget(view)
+        self.stack.addWidget(self.brief_view)  # already scrolls inside
+        for view in (self.draft_view, self.schedule_view, self.settings_view):
+            # A scroll area per page, so the widest page no longer sets the window's
+            # minimum size (it was ~1200 px, too wide for a 1366 px laptop at 125%).
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidget(view)
+            self.stack.addWidget(scroll)
 
         self.nav_list = QListWidget()
         self.nav_list.setObjectName("navList")
@@ -288,9 +285,7 @@ class PlumbStudioMainWindow(QMainWindow):
     @staticmethod
     def _load_workspace(path: Path):
         _check_workspace_file(path)
-        queue = EditorialQueue(str(path))
-        scheduler = LocalSchedulingAdapter(str(_schedules_path_for(path)))
-        return queue, scheduler
+        return open_workspace(str(path))
 
     def set_workspace_path(self, path: str | Path) -> None:
         """Switch workspaces. Raises, leaving the current one open, if unreadable."""
@@ -338,8 +333,8 @@ class PlumbStudioMainWindow(QMainWindow):
         if persist_shared:
             try:
                 save_shared_theme(mode, self._settings_path)
-            except OSError:
-                pass
+            except (OSError, ValueError):
+                pass  # an unreadable shared file is left alone rather than overwritten
         self._update_status()
 
     def _apply_nav_icons(self) -> None:
@@ -475,11 +470,17 @@ class PlumbStudioMainWindow(QMainWindow):
             ),
         ]
 
+    def _undo_result(self, done: str, count_before: int) -> str:
+        if self.undo_stack.count() < count_before:  # the step dropped itself (see undo_stack)
+            return "Not changed: the workspace was edited after that step, so it can no longer be undone or redone."
+        return done
+
     def undo(self) -> bool:
         """Undo the last snapshot on the shared QUndoStack (or focused text editor)."""
         if self.undo_stack.canUndo():
+            before = self.undo_stack.count()
             self.undo_stack.undo()
-            self._show_message("Undid last edit.")
+            self._show_message(self._undo_result("Undid last edit.", before))
             return True
         focus = QApplication.focusWidget()
         if focus is not None and hasattr(focus, "undo"):
@@ -490,8 +491,9 @@ class PlumbStudioMainWindow(QMainWindow):
     def redo(self) -> bool:
         """Redo the last undone snapshot on the shared QUndoStack (or focused text editor)."""
         if self.undo_stack.canRedo():
+            before = self.undo_stack.count()
             self.undo_stack.redo()
-            self._show_message("Redid edit.")
+            self._show_message(self._undo_result("Redid edit.", before))
             return True
         focus = QApplication.focusWidget()
         if focus is not None and hasattr(focus, "redo"):
@@ -585,7 +587,7 @@ class PlumbStudioMainWindow(QMainWindow):
         store = open_brief_store(self._queue)
         return {
             "workspace.json": self._workspace_path,
-            "schedules.json": _schedules_path_for(self._workspace_path),
+            "schedules.json": schedules_path_for(self._workspace_path),
             "briefs.json": store.briefs_path,
             "brand.json": store.brand_path,
         }
