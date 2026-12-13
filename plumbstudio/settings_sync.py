@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 from plumbnote_common import settings as shared_settings
 from plumbnote_common.paths import settings_path
 
-VALID_THEMES = ("dark", "light")
+VALID_THEMES = ("dark", "light", "system")  # "system" follows the OS (plumbnote-common 0.2)
 
 
 def default_settings_path() -> Path:
@@ -26,7 +26,7 @@ def load_shared_settings(path: Optional[str | Path] = None) -> Dict[str, Any]:
 
 
 def load_shared_theme(path: Optional[str | Path] = None) -> Optional[str]:
-    """Return 'dark' or 'light' from shared settings, or None if unset/invalid."""
+    """Return 'dark', 'light' or 'system' from shared settings, or None if unset/invalid."""
     return shared_settings.load_theme(path=path, themes=VALID_THEMES)
 
 
@@ -36,4 +36,6 @@ def save_shared_theme(theme: str, path: Optional[str | Path] = None) -> Path:
     If the existing file cannot be read (locked, damaged), nothing is written and
     ValueError is raised: overwriting it would erase the other apps' settings.
     """
-    return shared_settings.save_theme(theme, path=path, themes=VALID_THEMES)
+    # PlumbCenter's settings.json contract carries "version"; add it only when missing.
+    extra = None if "version" in load_shared_settings(path) else {"version": 1}
+    return shared_settings.save_theme(theme, path=path, themes=VALID_THEMES, extra=extra)

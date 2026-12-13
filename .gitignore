@@ -22,6 +22,7 @@ venv/
 
 # Release and build output
 release/
+release-msix/
 
 # Secrets and local environment
 .env
@@ -36,3 +37,6 @@ desktop.ini
 .vscode/
 *.swp
 *~
+
+# example output
+examples/*/out/

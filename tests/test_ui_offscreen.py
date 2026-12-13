@@ -170,7 +170,7 @@ def test_app_main_honours_workspace_argument(qapp, monkeypatch, tmp_path):
 def test_app_main_reports_corrupt_workspace(qapp, dialogs, tmp_path):
     broken = tmp_path / "workspace.json"
     broken.write_text("{not json", encoding="utf-8")
-    assert app_module.main(["--workspace", str(broken)]) == 1
+    assert app_module.main(["--workspace", str(broken)]) == 2
     assert dialogs["calls"][0][0] == "critical"
 
 
@@ -180,6 +180,18 @@ def test_app_main_reports_corrupt_workspace(qapp, dialogs, tmp_path):
 def test_brief_workspace_generate(generated):
     assert {d.channel for d in generated.list_drafts()} == {"Email", "Social"}
     assert (generated.workspace_path.parent / ".plumbstudio" / "briefs.json").exists()
+
+
+def test_generate_after_editing_a_loaded_brief_updates_it(qapp, workspace_paths, sample_brief_dict):
+    queue = EditorialQueue(str(workspace_paths[0]))
+    widget = BriefWorkspaceWidget(queue)
+    widget.load_from_dict({**sample_brief_dict, "brief_id": "keepme01"})
+    widget._on_generate()
+    widget.product_facts_input.setPlainText("Pocket-sized\nShips in 2 days")
+    widget._on_generate()
+    briefs = open_brief_store(queue).load_briefs()
+    assert [b.brief_id for b in briefs] == ["keepme01"]
+    assert "Ships in 2 days" in briefs[0].product_facts
 
 
 def test_default_layout_does_not_nest_brief_folder(tmp_path):

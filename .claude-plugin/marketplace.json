@@ -1,0 +1,22 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "plumbstudio",
+  "owner": { "name": "Plumbnote", "url": "https://github.com/plumbnote" },
+  "metadata": { "description": "PlumbStudio for Claude Code: the MCP server and the skill." },
+  "plugins": [
+    {
+      "name": "plumbstudio",
+      "source": "./plugins/plumbstudio",
+      "description": "Draft marketing copy from a brief and check it for claims the brief does not support. Offline; never approves, schedules or publishes.",
+      "version": "1.2.0",
+      "author": { "name": "Plumbnote" },
+      "homepage": "https://plumbnote.github.io/plumbstudio/",
+      "repository": "https://github.com/plumbnote/plumbstudio",
+      "license": "MIT",
+      "category": "productivity",
+      "strict": false,
+      "mcpServers": "./mcp.json",
+      "skills": ["./skills/plumbstudio"]
+    }
+  ]
+}

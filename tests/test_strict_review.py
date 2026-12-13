@@ -184,7 +184,7 @@ def test_pst12_settings_follow_plumbnote_home_and_merge(tmp_path, monkeypatch):
     (tmp_path / "settings.json").write_text('{"workspace_root": "C:/w", "theme": "dark"}', encoding="utf-8")
     save_shared_theme("light")
     assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {
-        "workspace_root": "C:/w", "theme": "light"
+        "workspace_root": "C:/w", "theme": "light", "version": 1
     }
 
 
@@ -355,6 +355,24 @@ def test_pst20_dpapi_ids_use_plumbcenter_file_names_and_cannot_traverse(tmp_path
     assert _read_dpapi_file("openai", config) is None
 
 
+def test_the_contract_bin_file_wins_over_a_leftover_dpapi_file(tmp_path, monkeypatch):
+    import sys
+
+    from plumbstudio import providers
+
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "keyring", None)
+    (tmp_path / "secrets").mkdir()
+    (tmp_path / "secrets" / "groq.dpapi").write_bytes(b"old")
+    (tmp_path / "secrets" / "groq.bin").write_bytes(b"new")
+    monkeypatch.setattr(providers, "_unprotect_dpapi", lambda blob: {b"old": "old-key", b"new": "new-key"}[blob])
+    config = _provider_config(tmp_path, secret="dpapi")
+    provider = providers.get_provider("groq", str(config))
+    assert providers._find_api_key(provider, config)[0] == "new-key"
+    (tmp_path / "secrets" / "groq.bin").unlink()  # legacy file still works on its own
+    assert providers._find_api_key(provider, config)[0] == "old-key"
+
+
 def test_su12_a_dpapi_file_is_found_even_when_providers_json_says_keyring(tmp_path, monkeypatch):
     import sys
 
@@ -367,7 +385,7 @@ def test_su12_a_dpapi_file_is_found_even_when_providers_json_says_keyring(tmp_pa
     monkeypatch.setattr(providers, "_unprotect_dpapi", lambda blob: "dpapi-key" if blob == b"blob" else None)
     config = _provider_config(tmp_path, secret="keyring")
     provider = providers.get_provider("groq", str(config))
-    assert providers._resolve_api_key(provider, config) == "dpapi-key"
+    assert providers._find_api_key(provider, config)[0] == "dpapi-key"
 
 
 def test_pst17_a_save_never_overwrites_changes_made_by_another_program(tmp_path):
@@ -482,7 +500,7 @@ def test_exit_code_2_for_not_found_and_missing_argument(tmp_path, capsys):
     assert _cli(tmp_path, "mark-posted") == 2
 
 
-def test_exit_code_2_when_the_gui_extra_is_missing(tmp_path, monkeypatch):
+def test_exit_code_3_when_the_gui_extra_is_missing(tmp_path, monkeypatch, capsys):
     import builtins
 
     real = builtins.__import__
@@ -493,4 +511,57 @@ def test_exit_code_2_when_the_gui_extra_is_missing(tmp_path, monkeypatch):
         return real(name, *a, **k)
 
     monkeypatch.setattr(builtins, "__import__", fake)
-    assert _cli(tmp_path, "gui") == 2
+    assert _cli(tmp_path, "gui") == 3  # a missing dependency
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and err[0].startswith("plumbstudio: error:") and "plumbstudio[gui]" in err[0]
+
+
+# -- overnight pass 1: hostile audit of the fixes -----------------------------------
+
+
+def test_export_after_changes_requested_says_the_approval_no_longer_holds(tmp_path):
+    queue, _scheduler, draft, _record = _scheduled(tmp_path)
+    queue.request_changes(draft.draft_id, "lead", "Not yet")
+    warning = "Not approved (changes requested): do not post this copy."
+    assert warning in export_campaign_markdown(queue.list_drafts())
+    assert warning in export_campaign_html(queue.list_drafts())
+
+
+def test_reviving_a_schedule_after_reapproval_makes_the_draft_scheduled_again(tmp_path):
+    queue, scheduler, draft, record = _scheduled(tmp_path)
+    queue.request_changes(draft.draft_id, "lead", "Not yet")
+    assert record.status == "failed"
+    queue.approve(draft.draft_id, "lead")
+    scheduler.reschedule(record.schedule_id, "2099-02-01T09:00:00Z", drafts=queue.drafts)
+    assert record.status == "scheduled" and draft.status == "scheduled"
+    with pytest.raises(ValueError, match="already scheduled"):
+        queue.approve(draft.draft_id, "lead")
+
+
+def test_shared_settings_expand_a_tilde_home_and_keep_the_plumbcenter_version_key(tmp_path, monkeypatch):
+    from plumbstudio.settings_sync import default_settings_path, save_shared_theme
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("PLUMBNOTE_HOME", "~/pn")
+    assert default_settings_path() == tmp_path / "pn" / "settings.json"
+    save_shared_theme("dark")
+    assert json.loads(default_settings_path().read_text(encoding="utf-8")) == {"version": 1, "theme": "dark"}
+
+
+def test_undo_of_a_bulk_step_never_drops_later_work(window):
+    queue = window.queue
+    draft = generate_drafts(Brief.from_dict(dict(BRIEF)), ["Email"])[0]
+    queue.enqueue([draft])
+    assert window.draft_view.bulk_approve([draft.draft_id], reviewer="lead") == 1
+    queue.revise(draft.draft_id, "Later edit, made after the bulk approve", "editor")
+    count = window.undo_stack.count()
+    window.undo()
+    assert window.undo_stack.count() == count - 1  # the stale step is gone, not applied
+    assert queue.drafts[draft.draft_id].latest_revision.body == "Later edit, made after the bulk approve"
+    # With nothing in between, undo still works.
+    other = generate_drafts(Brief.from_dict(dict(BRIEF)), ["Social"])[0]
+    queue.enqueue([other])
+    window.draft_view.bulk_approve([other.draft_id], reviewer="lead")
+    window.undo()
+    assert queue.drafts[other.draft_id].status == "awaiting_review"

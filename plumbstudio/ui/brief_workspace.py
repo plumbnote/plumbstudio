@@ -9,9 +9,11 @@ from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import QTimer, Signal
+from plumbnote_common.qt.widgets import Banner, Spinner
 from PySide6.QtGui import QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox,
+    QBoxLayout,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -67,6 +69,7 @@ class BriefWorkspaceWidget(QWidget):
         self._channel_checks: Dict[str, QCheckBox] = {}
         self._max_length_spins: Dict[str, QSpinBox] = {}
         self._job: Optional[dict] = None
+        self._brief_id: Optional[str] = None  # id of the brief loaded into the form
         self._ai_consent: set = set()  # providers the user agreed to send briefs to, this session
         self.last_notice = ""
 
@@ -142,28 +145,25 @@ class BriefWorkspaceWidget(QWidget):
         self.provider_combo = QComboBox()
         self.provider_combo.setObjectName("briefProviderCombo")
         self.provider_combo.setAccessibleName("AI provider selection")
-        self.provider_combo.setMinimumWidth(260)
         self.refresh_providers_btn = QPushButton("Reload providers")
-        self.refresh_providers_btn.setObjectName("secondaryButton")
         self.refresh_providers_btn.setAccessibleName("Reload PlumbCenter providers")
         self.provider_hint = QLabel()
-        self.provider_hint.setObjectName("mutedLabel")
+        self.provider_hint.setProperty("role", "muted")
         self.provider_hint.setWordWrap(True)
         ai_row = QHBoxLayout()
-        ai_row.addWidget(self.ai_toggle)
-        ai_row.addWidget(self.provider_combo)
+        ai_row.addWidget(self.provider_combo, 1)
         ai_row.addWidget(self.refresh_providers_btn)
         ai_row.addStretch()
         ai_group = QGroupBox("Generation")
         ai_layout = QVBoxLayout(ai_group)
+        ai_layout.addWidget(self.ai_toggle)
         ai_layout.addLayout(ai_row)
         ai_layout.addWidget(self.provider_hint)
 
         self.load_btn = QPushButton("Load JSON…")
-        self.load_btn.setObjectName("secondaryButton")
         self.save_btn = QPushButton("Save JSON…")
-        self.save_btn.setObjectName("secondaryButton")
-        self.generate_btn = QPushButton("Generate Drafts")
+        self.generate_btn = QPushButton("Generate drafts")
+        self.generate_btn.setProperty("variant", "primary")
         self.generate_btn.setObjectName("briefGenerateBtn")
         self.generate_btn.setAccessibleName("Generate channel drafts")
         self.generate_btn.setShortcut("Ctrl+Return")
@@ -181,9 +181,11 @@ class BriefWorkspaceWidget(QWidget):
         actions.addWidget(self.load_btn)
         actions.addWidget(self.save_btn)
         actions.addStretch()
+        self.generate_spinner = Spinner()
+        actions.addWidget(self.generate_spinner)
         actions.addWidget(self.generate_btn)
 
-        columns = QHBoxLayout()
+        columns = self._columns = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         columns.addWidget(brief_group, 1)
         columns.addWidget(brand_group, 1)
 
@@ -192,13 +194,11 @@ class BriefWorkspaceWidget(QWidget):
         self.starter_combo.setAccessibleName("Starter brief templates")
         for tpl in list_starter_templates():
             self.starter_combo.addItem(tpl["title"], tpl["id"])
-        self.load_template_btn = QPushButton("Load Template")
+        self.load_template_btn = QPushButton("Load template")
         self.load_template_btn.setObjectName("briefLoadTemplateBtn")
-        self.load_template_btn.setProperty("secondary", True)
         self.load_template_btn.setAccessibleName("Load selected starter template")
-        self.load_sample_btn = QPushButton("Load Sample Workspace")
+        self.load_sample_btn = QPushButton("Load sample workspace")
         self.load_sample_btn.setObjectName("briefLoadSampleBtn")
-        self.load_sample_btn.setProperty("secondary", True)
         self.load_sample_btn.setAccessibleName("Populate workspace with sample drafts")
         self.load_template_btn.clicked.connect(
             lambda _checked=False: self.apply_starter_template()
@@ -219,15 +219,11 @@ class BriefWorkspaceWidget(QWidget):
         self.preset_combo = QComboBox()
         self.preset_combo.setObjectName("briefPresetCombo")
         self.preset_combo.setAccessibleName("Brand voice and channel presets")
-        self.apply_preset_btn = QPushButton("Apply Preset")
+        self.apply_preset_btn = QPushButton("Apply preset")
         self.apply_preset_btn.setObjectName("briefApplyPresetBtn")
-        self.apply_preset_btn.setProperty("secondary", True)
-        self.save_preset_btn = QPushButton("Save Preset")
-        self.save_preset_btn.setObjectName("secondaryButton")
-        self.import_presets_btn = QPushButton("Import Presets…")
-        self.import_presets_btn.setObjectName("secondaryButton")
-        self.export_presets_btn = QPushButton("Export Presets…")
-        self.export_presets_btn.setObjectName("secondaryButton")
+        self.save_preset_btn = QPushButton("Save preset")
+        self.import_presets_btn = QPushButton("Import presets…")
+        self.export_presets_btn = QPushButton("Export presets…")
         self.apply_preset_btn.clicked.connect(
             lambda _checked=False: self.apply_preset()
         )
@@ -236,22 +232,30 @@ class BriefWorkspaceWidget(QWidget):
         )
         self.import_presets_btn.clicked.connect(self._import_presets_dialog)
         self.export_presets_btn.clicked.connect(self._export_presets_dialog)
-        preset_row = QHBoxLayout()
-        preset_row.addWidget(QLabel("Preset"))
-        preset_row.addWidget(self.preset_combo, 1)
-        preset_row.addWidget(self.apply_preset_btn)
-        preset_row.addWidget(self.save_preset_btn)
-        preset_row.addWidget(self.import_presets_btn)
-        preset_row.addWidget(self.export_presets_btn)
+        preset_main = QHBoxLayout()
+        preset_main.addWidget(QLabel("Preset"))
+        preset_main.addWidget(self.preset_combo, 1)
+        preset_main.addWidget(self.apply_preset_btn)
+        preset_main.addWidget(self.save_preset_btn)
+        preset_files = QHBoxLayout()
+        preset_files.addStretch()
+        preset_files.addWidget(self.import_presets_btn)
+        preset_files.addWidget(self.export_presets_btn)
+        preset_row = self._preset_rows = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        preset_row.addLayout(preset_main, 1)
+        preset_row.addLayout(preset_files)
         preset_group = QGroupBox("Brand voice && channel presets")
         preset_group.setLayout(preset_row)
+        self.preset_banner = Banner("warning", parent=self)
+        self.preset_banner.setObjectName("presetWarningBanner")
+        self.preset_banner.hide()
         self.refresh_presets()
 
         content = QWidget()
         content_layout = QVBoxLayout(content)
         content_layout.addWidget(starter_group)
         content_layout.addWidget(preset_group)
-        generate_row = QHBoxLayout()
+        generate_row = self._generate_row = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         generate_row.addWidget(channel_group, 1)
         generate_row.addWidget(ai_group, 2)
         content_layout.addLayout(columns)
@@ -264,6 +268,7 @@ class BriefWorkspaceWidget(QWidget):
         scroll.setWidget(content)
 
         layout = QVBoxLayout(self)
+        layout.addWidget(self.preset_banner)
         layout.addWidget(scroll, 1)
         layout.addLayout(actions)
 
@@ -273,6 +278,18 @@ class BriefWorkspaceWidget(QWidget):
 
         self.refresh_providers()
         self._apply_saved_brand()
+        # Size combos by a short minimum, not their longest item, so the page fits a 900 px window.
+        for combo in self.findChildren(QComboBox):
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(12)
+
+    COMPACT_BELOW = 820  # px of page width
+
+    def set_compact(self, compact: bool) -> None:
+        """Stack the side-by-side groups when the page is narrow, so it fits a 900 px window."""
+        direction = QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
+        for row in (self._columns, self._preset_rows, self._generate_row):
+            row.setDirection(direction)
 
     def set_queue(self, queue: EditorialQueue) -> None:
         self._queue = queue
@@ -293,6 +310,10 @@ class BriefWorkspaceWidget(QWidget):
             self.preset_combo.setCurrentIndex(idx)
         self.preset_combo.blockSignals(False)
         self.preset_combo.setToolTip(self.preset_warning)
+        if self.preset_warning:
+            self.preset_banner.show_message("warning", self.preset_warning)
+        else:
+            self.preset_banner.hide()
         return len(presets)
 
     @property
@@ -389,17 +410,19 @@ class BriefWorkspaceWidget(QWidget):
                 "Offline: drafts are built from your brief by the built-in templates. "
                 "Nothing leaves this computer."
             )
-        elif configured:
-            text = (
-                "You will be asked before the brief is sent to the selected provider. "
-                "If a request fails, that channel uses the local template."
-            )
         else:
-            text = (
-                "No providers found in ~/.plumbnote/providers.json. "
-                "Local templates will be used."
-            )
+            status = self._ai_status()
+            if status.ready:
+                text = (
+                    "You will be asked before the brief is sent to the selected provider. "
+                    "If a request fails, that channel uses the local template."
+                )
+            else:  # say exactly what is missing; generating still works offline
+                text = f"AI not ready: {status.reason}. {status.fix} Until then, local templates are used."
         self.provider_hint.setText(text)
+
+    def _ai_status(self) -> "providers.AIStatus":
+        return providers.ai_status(self.provider_combo.currentData(), self._providers_path)
 
     # -- brief <-> form ----------------------------------------------------
 
@@ -420,7 +443,7 @@ class BriefWorkspaceWidget(QWidget):
                 ch: spin.value() for ch, spin in self._max_length_spins.items()
             },
         )
-        return Brief(
+        brief = Brief(
             product=self.product_input.text().strip(),
             audience=self.audience_input.text().strip(),
             benefit=self.benefit_input.text().strip(),
@@ -430,6 +453,10 @@ class BriefWorkspaceWidget(QWidget):
             editorial_guidelines=guidelines,
             brand=brand,
         )
+        # Keep a loaded brief's id, so Generate after an edit updates that brief, not a copy.
+        if self._brief_id:
+            brief.brief_id = self._brief_id
+        return brief
 
     def load_from_dict(self, data: dict) -> None:
         if not isinstance(data, dict):
@@ -449,6 +476,7 @@ class BriefWorkspaceWidget(QWidget):
             json.dump(self.build_brief().to_dict(), handle, indent=2)
 
     def _apply_brief(self, brief: Brief) -> None:
+        self._brief_id = brief.brief_id
         self.product_input.setText(brief.product)
         self.audience_input.setText(brief.audience)
         self.benefit_input.setText(brief.benefit)
@@ -562,9 +590,10 @@ class BriefWorkspaceWidget(QWidget):
         job = {"brief": brief, "queue": self._queue, "ai": self.ai_toggle.isChecked()}
         provider = self.provider_combo.currentData()
         job["provider"] = provider
-        if not (job["ai"] and provider):
-            if job["ai"]:
-                job["failures"] = {c: "no AI provider is set up in PlumbCenter" for c in channels}
+        status = self._ai_status() if job["ai"] else None
+        if not (status and status.ready):
+            if status is not None:  # AI asked for but not set up: no consent prompt, templates
+                job["failures"] = {c: status.reason for c in channels}
             job["drafts"] = generate_drafts(brief, channels=channels)
             self._finish(job)
             return
@@ -594,6 +623,7 @@ class BriefWorkspaceWidget(QWidget):
         self._job = job
         self.generate_btn.setEnabled(False)
         self.generate_btn.setText("Generating…")
+        self.generate_spinner.start()
         job["thread"].start()
         self._poll.start()
 
@@ -629,7 +659,8 @@ class BriefWorkspaceWidget(QWidget):
         self._poll.stop()
         self._job = None
         self.generate_btn.setEnabled(True)
-        self.generate_btn.setText("Generate Drafts")
+        self.generate_btn.setText("Generate drafts")
+        self.generate_spinner.stop()
         if "drafts" not in job:
             QMessageBox.warning(self, "Generation failed", "No drafts were produced.")
             return

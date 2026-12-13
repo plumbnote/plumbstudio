@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QByteArray, QSettings, QSize, Qt
+from PySide6.QtCore import QByteArray, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QApplication,
@@ -26,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbstudio import __version__
+from plumbstudio import __version__, updater
 from plumbstudio.backup import (
     export_workspace_backup,
     restore_workspace_backup,
@@ -43,11 +44,13 @@ from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
 from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
 from plumbstudio.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from plumbstudio.ui.draft_composer import DraftComposerWidget
+from plumbstudio.ui.guide_dialog import GuideDialog
+from plumbnote_common.design import SIDEBAR_WIDTH
 from plumbstudio.ui.icons import app_icon, nav_icon
 from plumbstudio.ui.schedule_board import ScheduleBoardWidget
 from plumbstudio.ui.search_bar import GlobalSearchBar
 from plumbstudio.ui.settings_view import SettingsWidget
-from plumbstudio.ui.theme import apply_theme, status_pill_colors
+from plumbstudio.ui.theme import apply_theme, get_tokens
 
 NAV_PAGES = (
     ("Brief & Brand", "brief"),
@@ -68,6 +71,8 @@ def _check_workspace_file(path: Path) -> None:
 
 class PlumbStudioMainWindow(QMainWindow):
     """Shell with navigation, workspace selection, and themed views."""
+
+    update_checked = Signal(str)  # emitted from the update-check thread; Qt queues it to the GUI thread
 
     def __init__(
         self,
@@ -129,35 +134,38 @@ class PlumbStudioMainWindow(QMainWindow):
         self.nav_list.setAccessibleDescription(
             "Switch between Brief & Brand, Drafts & Review, Schedule, and Settings."
         )
-        self.nav_list.setIconSize(QSize(20, 20))
+        self.nav_list.setIconSize(QSize(16, 16))
         for label, _icon in NAV_PAGES:
             item = QListWidgetItem(label)
             item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             self.nav_list.addItem(item)
         self.nav_list.setCurrentRow(0)
-        self._apply_nav_icons()
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(230)
+        sidebar.setFixedWidth(SIDEBAR_WIDTH)
         side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(12, 12, 12, 12)
         logo = QLabel()
-        logo.setPixmap(app_icon().pixmap(28, 28))
+        logo.setPixmap(app_icon().pixmap(24, 24))
         title = QLabel("PlumbStudio")
-        title.setObjectName("appTitle")
+        title.setObjectName("brandTitle")
         title_row = QHBoxLayout()
-        title_row.setContentsMargins(10, 10, 10, 10)
+        title_row.setContentsMargins(4, 0, 4, 12)
+        title_row.setSpacing(8)
         title_row.addWidget(logo)
         title_row.addWidget(title)
         title_row.addStretch()
         side_layout.addLayout(title_row)
         side_layout.addWidget(self.nav_list, stretch=1)
-        theme_button = QPushButton("Toggle dark / light")
-        theme_button.setObjectName("secondaryButton")
+        theme_button = self.theme_button = QPushButton("Toggle dark / light")
+        theme_button.setProperty("variant", "ghost")
+        theme_button.setProperty("size", "sm")
         theme_button.setAccessibleName("Toggle dark and light color theme")
         theme_button.setToolTip("Switch between dark and light themes (Ctrl+T)")
         theme_button.clicked.connect(lambda _checked=False: self._toggle_theme())
         side_layout.addWidget(theme_button)
+        self._apply_nav_icons()
 
         self.search_bar = GlobalSearchBar(self._search_sources)
         self.search_bar.hit_activated.connect(self._on_search_hit)
@@ -177,7 +185,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self.setCentralWidget(body)
 
         self.status_label = QLabel()
-        self.status_label.setObjectName("statusPill")
+        self.status_label.setProperty("role", "muted")
         status = QStatusBar()
         status.addPermanentWidget(self.status_label)
         self.setStatusBar(status)
@@ -266,6 +274,66 @@ class PlumbStudioMainWindow(QMainWindow):
         theme_action.triggered.connect(lambda _checked=False: self._toggle_theme())
         view_menu.addAction(theme_action)
 
+        help_menu = self.menuBar().addMenu("&Help")
+        guide_action = QAction("Guide and tours", self)
+        guide_action.setObjectName("guideAction")
+        guide_action.setShortcuts([QKeySequence("?"), QKeySequence(Qt.Key_F1)])
+        guide_action.triggered.connect(lambda _checked=False: self.open_guide())
+        help_menu.addAction(guide_action)
+        help_menu.addSeparator()
+        self.update_check_action = QAction("Check for updates on startup", self)
+        self.update_check_action.setObjectName("updateCheckAction")
+        self.update_check_action.setCheckable(True)
+        self.update_check_action.setChecked(self.update_check_enabled())
+        self.update_check_action.toggled.connect(self.set_update_check_enabled)
+        help_menu.addAction(self.update_check_action)
+        check_now = QAction("Check for updates now", self)
+        check_now.triggered.connect(lambda _checked=False: self.start_update_check(manual=True))
+        help_menu.addAction(check_now)
+        self.update_checked.connect(self._show_message)
+
+    def open_guide(self) -> GuideDialog:
+        """The ? key: guided tours that switch this window to the screen each step describes."""
+        if getattr(self, "_guide", None) is None:
+            self._guide = GuideDialog(self.nav_list.setCurrentRow, self)
+        self._guide.show()
+        self._guide.raise_()
+        self._guide.activateWindow()
+        return self._guide
+
+    def update_check_enabled(self) -> bool:
+        if updater.disabled_by_env():
+            return False
+        return str(self._qsettings().value("updates/check_on_startup", "true")).lower() == "true"
+
+    def set_update_check_enabled(self, enabled: bool) -> None:
+        self._qsettings().setValue("updates/check_on_startup", "true" if enabled else "false")
+
+    def start_update_check(self, manual: bool = False, check=updater.check) -> Optional[threading.Thread]:
+        """Ask GitHub for the latest release on a background thread; never blocks the window."""
+        if not manual and not self.update_check_enabled():
+            return None
+
+        def emit(message: str) -> None:
+            try:
+                self.update_checked.emit(message)
+            except RuntimeError:  # the window was closed while GitHub answered
+                pass
+
+        def run() -> None:
+            try:
+                info = check()
+            except updater.UpdateCheckError as exc:
+                if manual:
+                    emit(f"Update check failed: {exc}")
+                return
+            if manual or info.update_available:
+                emit(info.message)
+
+        thread = threading.Thread(target=run, name="plumbstudio-update-check", daemon=True)
+        thread.start()
+        return thread
+
     @property
     def queue(self) -> EditorialQueue:
         return self._queue
@@ -325,7 +393,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self._theme_mode = mode
         instance = QApplication.instance()
         if instance is not None:
-            apply_theme(instance, mode)  # type: ignore[arg-type]
+            apply_theme(instance, mode)
         self._apply_nav_icons()
         self.draft_view.set_theme_mode(mode)
         self.schedule_view.set_theme_mode(mode)
@@ -338,15 +406,28 @@ class PlumbStudioMainWindow(QMainWindow):
         self._update_status()
 
     def _apply_nav_icons(self) -> None:
-        color = "#c5c9d0" if self._theme_mode == "dark" else "#374151"
+        tokens = get_tokens(self._theme_mode)
         for row, (_label, name) in enumerate(NAV_PAGES):
-            self.nav_list.item(row).setIcon(nav_icon(name, color))
+            self.nav_list.item(row).setIcon(nav_icon(name, tokens.text_muted, tokens.text_primary))
+        self.theme_button.setIcon(nav_icon("sun" if tokens.name == "dark" else "moon", tokens.text_muted))
 
     def _toggle_theme(self) -> None:
+        # From "system" too: switch to the opposite of what is on screen now.
         self.apply_theme_mode(
-            "light" if self._theme_mode == "dark" else "dark",
+            "light" if get_tokens(self._theme_mode).name == "dark" else "dark",
             persist_shared=True,
         )
+
+    def follow_system_theme(self) -> None:
+        """The OS switched between dark and light: restyle if the preference is "system"."""
+        if self._theme_mode == "system":
+            self.apply_theme_mode("system")
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().resizeEvent(event)
+        page_width = event.size().width() - SIDEBAR_WIDTH - 32  # page margins and a scroll bar
+        for view in (self.brief_view, self.draft_view, self.schedule_view):
+            view.set_compact(page_width < view.COMPACT_BELOW)
 
     def _qsettings(self) -> QSettings:
         if self._ui_state_path is not None:
@@ -470,11 +551,17 @@ class PlumbStudioMainWindow(QMainWindow):
             ),
         ]
 
+    def _undo_result(self, done: str, count_before: int) -> str:
+        if self.undo_stack.count() < count_before:  # the step dropped itself (see undo_stack)
+            return "Not changed: the workspace was edited after that step, so it can no longer be undone or redone."
+        return done
+
     def undo(self) -> bool:
         """Undo the last snapshot on the shared QUndoStack (or focused text editor)."""
         if self.undo_stack.canUndo():
+            before = self.undo_stack.count()
             self.undo_stack.undo()
-            self._show_message("Undid last edit.")
+            self._show_message(self._undo_result("Undid last edit.", before))
             return True
         focus = QApplication.focusWidget()
         if focus is not None and hasattr(focus, "undo"):
@@ -485,8 +572,9 @@ class PlumbStudioMainWindow(QMainWindow):
     def redo(self) -> bool:
         """Redo the last undone snapshot on the shared QUndoStack (or focused text editor)."""
         if self.undo_stack.canRedo():
+            before = self.undo_stack.count()
             self.undo_stack.redo()
-            self._show_message("Redid edit.")
+            self._show_message(self._undo_result("Redid edit.", before))
             return True
         focus = QApplication.focusWidget()
         if focus is not None and hasattr(focus, "redo"):
@@ -642,25 +730,21 @@ class PlumbStudioMainWindow(QMainWindow):
             except Exception as exc:  # same policy as open_workspace: never crash the slot
                 QMessageBox.warning(self, "Restore failed", str(exc))
 
-    def _export_campaign_markdown_dialog(self) -> None:
+    def _export_campaign_dialog(self, kind: str, default: str, export) -> None:
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export campaign as Markdown", "campaign.md", "Markdown (*.md)"
+            self, f"Export campaign as {kind}", default, f"{kind} (*{Path(default).suffix})"
         )
         if path:
             try:
-                self.export_campaign_markdown_to(path)
-            except OSError as exc:
+                export(path)
+            except (OSError, ValueError) as exc:  # ValueError: refused to overwrite a data file
                 QMessageBox.warning(self, "Export failed", str(exc))
 
+    def _export_campaign_markdown_dialog(self) -> None:
+        self._export_campaign_dialog("Markdown", "campaign.md", self.export_campaign_markdown_to)
+
     def _export_campaign_html_dialog(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export campaign as HTML", "campaign.html", "HTML (*.html)"
-        )
-        if path:
-            try:
-                self.export_campaign_html_to(path)
-            except OSError as exc:
-                QMessageBox.warning(self, "Export failed", str(exc))
+        self._export_campaign_dialog("HTML", "campaign.html", self.export_campaign_html_to)
 
     def _pick_workspace(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -716,7 +800,6 @@ class PlumbStudioMainWindow(QMainWindow):
         self._update_status()
 
     def _update_status(self) -> None:
-        colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
         drafts = len(self._queue.list_drafts())
         scheduled = len(self._scheduler.list_schedules(status="scheduled"))
         delivered = len(self._scheduler.list_schedules(status="delivered"))
@@ -725,9 +808,6 @@ class PlumbStudioMainWindow(QMainWindow):
             f"{drafts} drafts · {scheduled} scheduled · {delivered} marked posted"
         )
         self.status_label.setToolTip(str(self._workspace_path.resolve()))
-        self.status_label.setStyleSheet(
-            f"background: {colors['accent_bg']}; color: {colors['accent_fg']};"
-        )
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         if self.draft_view.confirm_discard():

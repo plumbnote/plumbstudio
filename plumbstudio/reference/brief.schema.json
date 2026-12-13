@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/plumbnote/plumbstudio/blob/main/plumbstudio/reference/brief.schema.json",
+  "title": "PlumbStudio brief",
+  "description": "A product brief: `plumbstudio generate brief.json`, the generate_drafts MCP tool and the app's Load JSON read this. Unknown fields are refused.",
+  "type": "object",
+  "required": ["product", "benefit", "cta", "audience"],
+  "additionalProperties": false,
+  "properties": {
+    "brief_id": {"type": "string", "description": "Optional id; a random one is made when missing"},
+    "product": {"type": "string", "minLength": 1, "description": "Product name; every draft must mention it (required_product)"},
+    "benefit": {"type": "string", "minLength": 1, "description": "The main benefit, in one sentence"},
+    "cta": {"type": "string", "minLength": 1, "description": "Call to action; every draft must contain it word for word (required_cta)"},
+    "audience": {"type": "string", "minLength": 1, "description": "Who it is for; Social drafts must mention it (required_audience)"},
+    "product_facts": {"type": "array", "items": {"type": "string"}, "description": "Facts the copy may state. Figures and claim phrases not found here or in the other fields fail unsupported_claims"},
+    "audience_notes": {"type": "string"},
+    "editorial_guidelines": {"type": "string"},
+    "brand": {"oneOf": [{"type": "null"}, {"$ref": "brand.schema.json"}]}
+  }
+}

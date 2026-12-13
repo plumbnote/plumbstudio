@@ -1,61 +1,60 @@
-"""Vector icons painted at runtime, so no binary icon assets are required."""
+"""Icons: the shared Lucide set from plumbnote-common, plus the app's brand tile.
+
+Two Lucide icons the shared set lacks (pen-line, calendar-check) ship in ``ui/lucide`` with the
+Lucide ISC licence; they belong in plumbnote-common and can move there.
+"""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from plumbnote_common.qt import icon_pixmap as _shared_pixmap
 
 _SIZE = 64
+_LOCAL = Path(__file__).resolve().parent / "lucide"
+
+# Sidebar page -> Lucide icon name.
+NAV_ICONS = {"brief": "scroll-text", "drafts": "pen-line", "schedule": "calendar-check", "settings": "settings"}
 
 
-def _canvas() -> QPixmap:
-    pixmap = QPixmap(_SIZE, _SIZE)
-    pixmap.fill(Qt.transparent)
-    return pixmap
+@lru_cache(maxsize=64)
+def icon_pixmap(name: str, color: str, size: int = 16, stroke: float = 1.75, dpr: float = 2.0) -> QPixmap:
+    """A Lucide icon in ``color``: from ``ui/lucide`` if it is there, else from plumbnote-common."""
+    path = _LOCAL / f"{name}.svg"
+    if not path.is_file():
+        return _shared_pixmap(name, color, size, stroke, dpr)
+    from PySide6.QtSvg import QSvgRenderer
 
-
-def _draw(name: str, color: str) -> QPixmap:
-    pixmap = _canvas()
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setPen(QPen(QColor(color), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    if name == "brief":
-        painter.drawRoundedRect(QRectF(14, 8, 36, 48), 6, 6)
-        for y in (22, 32, 42):
-            painter.drawLine(QPointF(23, y), QPointF(41, y))
-    elif name == "drafts":
-        painter.drawPolygon(
-            [QPointF(12, 52), QPointF(16, 38), QPointF(42, 12),
-             QPointF(52, 22), QPointF(26, 48)]
-        )
-        painter.drawLine(QPointF(35, 19), QPointF(45, 29))
-    elif name == "schedule":
-        painter.drawRoundedRect(QRectF(10, 14, 44, 40), 6, 6)
-        painter.drawLine(QPointF(10, 27), QPointF(54, 27))
-        for x in (22, 42):
-            painter.drawLine(QPointF(x, 8), QPointF(x, 19))
-        painter.drawLine(QPointF(23, 40), QPointF(29, 46))
-        painter.drawLine(QPointF(29, 46), QPointF(42, 35))
-    elif name == "settings":
-        # Three horizontal slider tracks with knobs
-        for y, knob_x in ((18, 26), (32, 42), (46, 22)):
-            painter.drawLine(QPointF(12, y), QPointF(52, y))
-            painter.drawEllipse(QPointF(knob_x, y), 4, 4)
+    data = path.read_text(encoding="utf-8").replace("currentColor", color)
+    renderer = QSvgRenderer(QByteArray(data.replace('stroke-width="2"', f'stroke-width="{stroke}"').encode()))
+    px = max(1, round(size * dpr))
+    pm = QPixmap(px, px)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    renderer.render(painter, QRectF(0, 0, px, px))
     painter.end()
-    return pixmap
+    pm.setDevicePixelRatio(dpr)
+    return pm
 
 
-def nav_icon(name: str, color: str) -> QIcon:
-    """Sidebar icon in the theme colour, white while selected."""
+def nav_icon(name: str, color: str, selected: Optional[str] = None) -> QIcon:
+    """Sidebar icon for a page ("brief", "drafts", ...) in ``color``; ``selected`` while current."""
+    lucide = NAV_ICONS.get(name, name)
     icon = QIcon()
-    icon.addPixmap(_draw(name, color), QIcon.Normal)
-    icon.addPixmap(_draw(name, "#ffffff"), QIcon.Selected)
+    icon.addPixmap(icon_pixmap(lucide, color), QIcon.Mode.Normal)
+    icon.addPixmap(icon_pixmap(lucide, selected or color), QIcon.Mode.Selected)
     return icon
 
 
 def app_icon() -> QIcon:
-    """Window icon: the Plumbnote mark on its lilac tile."""
-    pixmap = _canvas()
+    """Window icon: the Plumbnote mark on its lilac tile (the accent comes from this tile)."""
+    pixmap = QPixmap(_SIZE, _SIZE)
+    pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
     painter.setPen(Qt.NoPen)

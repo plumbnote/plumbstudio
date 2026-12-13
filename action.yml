@@ -1,0 +1,141 @@
+name: PlumbStudio
+description: Check marketing copy for claims the brief does not support, banned terms and length. Offline; never calls an AI provider.
+author: Plumbnote
+branding:
+  icon: edit-3
+  color: purple
+inputs:
+  workspace:
+    description: Path to a PlumbStudio workspace.json in the repository to report on. Give this or brief.
+    required: false
+    default: ''
+  brief:
+    description: Path to a brief JSON file. Without workspace, drafts are generated from it with the built-in templates (no AI) in a temporary workspace, then reported.
+    required: false
+    default: ''
+  brand:
+    description: Optional brand guidelines JSON file (banned terms, length limits), used with brief.
+    required: false
+    default: ''
+  channels:
+    description: Channels to generate from brief (space separated).
+    required: false
+    default: Email Social LinkedIn Blog
+  out:
+    description: Directory for report.md, report.json, report.html and junit.xml.
+    required: false
+    default: plumbstudio-report
+  package:
+    description: What pip installs. Default the latest plumbstudio from PyPI; pin it with e.g. "plumbstudio==1.2.0", or give a path or git URL.
+    required: false
+    default: plumbstudio
+  python-version:
+    description: Python used to run PlumbStudio (3.11 or later).
+    required: false
+    default: '3.12'
+  summary:
+    description: Add the Markdown report to the job summary.
+    required: false
+    default: 'true'
+  upload:
+    description: Upload the report directory as a workflow artifact.
+    required: false
+    default: 'true'
+  artifact-name:
+    description: Name of the uploaded artifact, and the key that keeps one comment per report.
+    required: false
+    default: plumbstudio-report
+  comment:
+    description: 'Post or update one report comment on the pull request: "auto" (pull request events only), "true" or "false". Needs pull-requests: write.'
+    required: false
+    default: auto
+  github-token:
+    description: Token used for the pull request comment.
+    required: false
+    default: ${{ github.token }}
+  fail-on-failed-checks:
+    description: Fail the step when a check failed on a draft. Set to false to only report.
+    required: false
+    default: 'true'
+outputs:
+  passed:
+    description: '"true" when every check on every draft passed.'
+    value: ${{ steps.run.outputs.passed }}
+  exit-code:
+    description: 0 passed, 1 a check failed, 2 invalid input, 3 runtime error.
+    value: ${{ steps.run.outputs.exit-code }}
+  report-dir:
+    description: Directory containing the reports.
+    value: ${{ inputs.out }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install PlumbStudio
+      shell: bash
+      env:
+        PS_PACKAGE: ${{ inputs.package }}
+      run: |
+        python -m venv "$RUNNER_TEMP/plumbstudio-venv"
+        venv_bin="$RUNNER_TEMP/plumbstudio-venv/bin"; [ -d "$venv_bin" ] || venv_bin="$RUNNER_TEMP/plumbstudio-venv/Scripts"
+        "$venv_bin/python" -m pip install --quiet --disable-pip-version-check "$PS_PACKAGE"
+        echo "PS_BIN=$venv_bin/plumbstudio" >> "$GITHUB_ENV"
+        "$venv_bin/plumbstudio" --version
+    - name: Run PlumbStudio
+      id: run
+      shell: bash
+      env:
+        PS_WORKSPACE: ${{ inputs.workspace }}
+        PS_BRIEF: ${{ inputs.brief }}
+        PS_BRAND: ${{ inputs.brand }}
+        PS_CHANNELS: ${{ inputs.channels }}
+        PS_OUT: ${{ inputs.out }}
+        PS_SUMMARY: ${{ inputs.summary }}
+        PLUMBSTUDIO_NO_UPDATE_CHECK: '1'
+      run: |
+        set +e
+        finish() { echo "exit-code=$1" >> "$GITHUB_OUTPUT"; if [ "$1" -eq 0 ]; then echo "passed=true"; else echo "passed=false"; fi >> "$GITHUB_OUTPUT"; exit 0; }
+        if ! "$PS_BIN" report --help > /dev/null 2>&1; then
+          echo "::error title=PlumbStudio::The installed plumbstudio has no 'report' command. It is new after 1.2.0: use a later release, or set the package input (e.g. to a git URL of plumbnote/plumbstudio)."
+          finish 2
+        fi
+        if [ -n "$PS_WORKSPACE" ]; then
+          workspace="$PS_WORKSPACE"
+        elif [ -n "$PS_BRIEF" ]; then
+          workspace="$RUNNER_TEMP/plumbstudio-workspace/workspace.json"
+          mkdir -p "$(dirname "$workspace")"
+          args=(--workspace "$workspace" generate "$PS_BRIEF" --channels)
+          read -ra channels <<< "$PS_CHANNELS"; args+=("${channels[@]}")
+          if [ -n "$PS_BRAND" ]; then args+=(--brand "$PS_BRAND"); fi
+          "$PS_BIN" "${args[@]}" > /dev/null
+          code=$?; if [ "$code" -ne 0 ]; then echo "::error title=PlumbStudio::Could not generate drafts from $PS_BRIEF (exit $code)."; finish "$code"; fi
+        else
+          echo "::error title=PlumbStudio::Give the workspace or brief input."
+          finish 2
+        fi
+        "$PS_BIN" --workspace "$workspace" report --format all --out "$PS_OUT"
+        code=$?
+        if [ "$PS_SUMMARY" = "true" ] && [ -f "$PS_OUT/report.md" ]; then cat "$PS_OUT/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ "$code" -eq 1 ]; then echo "::error title=PlumbStudio::A check failed on a draft. Open the job summary or the $PS_OUT artifact."; fi
+        finish "$code"
+    - name: Comment on the pull request
+      if: always() && steps.run.outputs.exit-code != '' && steps.run.outputs.exit-code != '2' && (inputs.comment == 'true' || (inputs.comment == 'auto' && (github.event_name == 'pull_request' || github.event_name == 'pull_request_target')))
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        PS_OUT: ${{ inputs.out }}
+        PS_KEY: ${{ inputs.artifact-name }}
+      run: python "$GITHUB_ACTION_PATH/scripts/action_comment.py" "$PS_OUT/report.md" "$PS_KEY"
+    - name: Upload the report
+      if: always() && inputs.upload == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.out }}
+        if-no-files-found: ignore
+    - name: Fail on a failed check
+      if: steps.run.outputs.exit-code == '2' || steps.run.outputs.exit-code == '3' || (steps.run.outputs.exit-code == '1' && inputs.fail-on-failed-checks == 'true')
+      shell: bash
+      run: exit ${{ steps.run.outputs.exit-code }}

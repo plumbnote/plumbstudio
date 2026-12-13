@@ -202,7 +202,7 @@ def test_sample_workspace_drafts_are_scored_against_their_brief(tmp_path):
     ab.variant_b_edit.setPlainText("Copy without the call to action.")
     app.processEvents()
     assert "CTA ○" in ab.score_b_label.text()
-    assert ab.compare_btn.text() == "Compare && Score"  # renders as "Compare & Score"
+    assert ab.compare_btn.text() == "Compare && score"  # renders as "Compare & score"
 
     window.draft_view._load_draft(window.queue.get_draft(draft.draft_id))
     window.close()

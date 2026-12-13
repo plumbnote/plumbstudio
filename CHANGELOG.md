@@ -7,62 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Prepared for the next release; not tagged or published yet.
-
-### Upgrade notes (breaking)
-- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"). A draft or schedule that is not found (`inspect`, `schedule`), `mark-posted` without a schedule id or `--all-due`, and `plumbstudio gui` without the `gui` extra now exit `2` (were `1`). `1` is no longer used by this CLI.
-
 ### Added
-- **Grounding check** (`unsupported_claims`) on every revision: figures (number plus unit), a fixed list of claim phrases and quoted passages that the brief does not contain are flagged, whether the copy came from a template, an AI provider or a person. It is lexical and does not catch paraphrased claims.
-- **Approval gate**: a revision with a failed check cannot be approved from the CLI, the API or the app without an explicit override (`approve --force`, "Approve anyway"), and the override is written into the approval note.
-- Restore keeps a `plumbstudio-before-restore-*.zip` copy of the files it replaces and asks before replacing a workspace that has drafts.
-- **Consent before AI**: the app names the provider host and the brief fields it will send, and waits for a yes, before the first request to a provider in a session.
-- `plumbstudio export <file>` for `.md`, `.html`, `.ics`, `.csv` and `.json`.
-- `plumbstudio mark-posted` (the old `deliver` name still works).
-- An end-to-end demo, `python demo/run.py`, that runs brief → drafts → review → approval → schedule → export → backup/restore on the real engine, offline.
-- `dev` extra (`pip install -e ".[gui,dev]"`).
+- `plumbstudio report --format markdown|json|html|junit|all [--out PATH]`: every draft's status and checks, and every schedule; exits 1 when a check failed, so CI can gate on it.
+- A GitHub Action (`action.yml`): installs PlumbStudio from PyPI, generates drafts from a brief or reads a workspace, writes the report to the job summary and as an artifact, can comment on the pull request, and fails on a failed check. Offline; never calls an AI provider.
+- The MCP server now also offers resources (guide, checks, workflow, brief and brand JSON Schemas, an example brief), three prompts (`draft_campaign`, `review_copy`, `write_brief`), `instructions` in its `initialize` reply, and a `get_reference` tool for clients that only support tools.
+- A Claude Code plugin (`plugins/plumbstudio`, marketplace in `.claude-plugin/`): `/plugin install plumbstudio --marketplace plumbnote/plumbstudio`.
+- `server.json` and a publish job for the MCP Registry (`io.github.plumbnote/plumbstudio`).
+- In-app guide: press `?` (or F1, Help > Guide and tours) for guided tours that switch to each screen; `plumbstudio guide` prints the same steps.
+- Update check: the desktop app asks GitHub for the latest release on a background thread at startup and says when a newer one is out. Turn it off under Help or with `PLUMBSTUDIO_NO_UPDATE_CHECK=1`; `plumbstudio update-check` checks on demand.
+- Docs: quickstart, connecting agents, troubleshooting, workflow guides, privacy, benchmark, a docs website and blog; runnable `examples/`; SUPPORT, ROADMAP, CODE_OF_CONDUCT, CODEOWNERS, issue forms and a PR template.
+- A System theme that follows the OS live, next to Dark and Light (saved as `"system"` in the shared `settings.json`).
 
 ### Changed
-- **Scheduling is no longer described as delivery.** PlumbStudio has never published anything; the Schedule screen, statuses, exports and CLI now say "marked posted" and state that nothing is sent. The stored status key stays `delivered` so existing workspaces keep working.
-- Offline templates write punctuated, channel-shaped copy from the brief (bulleted facts in Email, LinkedIn and Blog; Social stays inside its limit) and no longer print the brand voice as a `[label]` in the text.
-- One primary action per screen; buttons that have nothing to act on are disabled; failed checks are listed first.
-- Sample data is attributed to "Sample data (not a real reviewer)" and is not merged into a workspace that already has drafts without asking. The "SaaS Feature Launch" starter no longer ships an invented compliance claim.
-- Bulk approve skips drafts with a failed check and says so.
-- Links, badges and installers point at `github.com/plumbnote/plumbstudio`.
-- Without `--workspace`, the CLI and the app use `~/.plumbstudio/workspace.json` instead of a folder relative to where they were started. An existing `.plumbstudio/workspace.json` in the current folder is still used, with a notice.
-- The pre-publish checklist calls its items "key" rather than "required": it is a reminder and does not block scheduling or marking posted.
-- Pages scroll instead of forcing a 1200-pixel minimum window; the Subject and Body editors have accessible names; schedule rows show the draft's first words.
-- `packaging/build.ps1` builds with the repo's `.venv` (or `-Python`), and the Windows installer always registers its uninstall entry, verifies a downloaded `install.ps1` against `SHA256SUMS.txt` and refuses an `http://` release base.
+- The desktop app uses the shared Plumbnote design system (`plumbnote-common[qt]>=0.2.0`, a new dependency of the `gui` extra): bundled Inter and JetBrains Mono, Lucide icons, the shared spacing, type scale, buttons, badges, empty states, banners and spinner, and an accent taken from the app's lilac tile. See `docs/UI_AUDIT.md`.
+- The shared Plumbnote home, `settings.json` and AI-key lookup now come from `plumbnote-common` (`>=0.2.1,<0.3`, now a core dependency), not from copies inside PlumbStudio. Storage is unchanged: keyring service `plumbnote`, account `<id>`, DPAPI fallback `secrets/<id>.bin`. Keys saved by PlumbCenter before 1.2.0 (keyring account `provider.<id>`) are read too.
+- Narrow windows (900x600) no longer scroll sideways: side-by-side groups stack below a page width of about 820 px.
+- Faster startup: one bundled font family instead of a system fallback list, and the theme is applied before the window is built. See `docs/PERFORMANCE_AUDIT.md`.
+- Button labels are in sentence case.
 
 ### Fixed
-- **Changed on disk by another program.** If the workspace or schedule file was changed by the CLI or a second window since this one opened it, PlumbStudio now refuses the save ("changed by another program") instead of overwriting it, and nothing is written, in either file. Copy any text you were typing, reload (F5, or run the CLI command again) and redo the change. Revising, requesting changes, scheduling and marking posted check both files before they change anything, so a refusal never leaves a draft and its schedule disagreeing; bulk schedule reports the refusal instead of counting it as skipped; drafts generated while the file changed are added after a reload instead of being lost.
-- Export refused to overwrite workspace data only for lower-case file names; `Workspace.JSON` and the like are now protected too.
-- `.ics` export was written with `CR CR LF` line ends on Windows and with unfolded long lines; it is now written as bytes and folded at 75 octets.
-- A backup without `workspace.json` could be "restored" and empty the workspace; it is now rejected.
-- A schedule time in the past is refused unless allowed on purpose (`schedule --allow-past`).
-- A damaged `presets.json` is copied to `presets.json.damaged` and reported instead of being silently replaced.
-- Saves retry a briefly locked file instead of falling back to a non-atomic write.
-- An invalid `--at` time was accepted and later crashed `deliver`; times are now validated and stored as UTC.
-- A damaged workspace or schedule file produced a traceback in the CLI; it now prints an actionable error and exits 2. Damaged presets no longer stop the app from opening.
-- With a custom `--workspace` name the CLI wrote schedules into the workspace file itself.
-- `python -m plumbstudio` always exited 0.
-- CLI `revise` reported skipped checks as PASS; it now checks against the saved brief.
-- Workspace, schedule, preset and checklist files are written atomically.
-- **Approval gate in the core** (CLI and app alike): revising or sending back a scheduled draft fails its schedule at once; marking posted, "mark due as posted" and rescheduling refuse a schedule whose revision is no longer approved, so unapproved copy can never be recorded as posted. Re-approving a draft that is already scheduled is refused, so the same copy cannot be scheduled twice. Bulk Schedule in the app asks for the time and skips drafts that are not approved at their current revision.
-- Markdown and HTML campaign exports show the approved revision and flag copy that is not approved ("do not post").
-- Exports (CLI and app) refuse to overwrite workspace data files such as `schedules.json` or `workspace.json`.
-- The demo scheduled fixed January 2027 dates and would have failed once they passed; it now schedules the week after next. Its backup check compares every restored file byte for byte.
-- Brief and brand JSON with a wrong field type (a list given as text, a number for the product, an unknown field) is a clear error instead of a traceback or drafts made of single letters.
-- Banned terms are matched as whole words, case-insensitively, in the subject as well as the body.
-- Spelled-out figures ("fifty percent"), "in half" and "doubles your" need support in the brief like digits do.
-- The shared `settings.json` follows `PLUMBNOTE_HOME`, is merged rather than replaced, and is left alone if it cannot be read.
-- AI fallback notices say why (no key, HTTP status, network error, unusable reply). A non-JSON page (proxy or captive portal) or a plain-text reply is no longer used as copy. Anthropic replies get room for a full Blog post.
-- A damaged workspace at startup explains how to reach Restore; a bad `--import-brief` file is reported as such.
+- A saved Light theme now applies at startup. Before, the app always started with the dark stylesheet.
+
+## [1.2.0] - Unreleased
+
+Not tagged or published yet.
+
+### Upgrade notes
+- **Python 3.11 or newer** is required (3.9 and 3.10 are end-of-life).
+- **Exit codes** follow the table shared by all Plumb apps (README, "Exit codes"): `1` a rule refused the action (was `2`), `2` usage or bad input such as an unknown draft or schedule (was `1`), `3` a file could not be written, the workspace changed on disk or an internal error, `130` Ctrl-C. Errors are one line; `--debug` or `PLUMB_DEBUG` adds the traceback.
+- Without `--workspace`, the CLI and the app use `~/.plumbstudio/workspace.json`. An existing `.plumbstudio/workspace.json` in the current folder is still used, with a notice.
+- `deliver` is now `mark-posted` (the old name still works); PlumbStudio has never published anything and now says so everywhere.
+- The default Kilo address is `https://api.kilo.ai/api/gateway`, the same as PlumbCenter. A `base_url` in `providers.json` still wins.
+
+### Added
+- `plumbstudio demo`: the first thing to run. A bundled sample brief goes through drafts, review, approval, schedule, export and backup on the real engine, offline, in about a second.
+- Use PlumbStudio from Claude, Cursor, VS Code, Codex, Gemini CLI and OpenCode: `plumbstudio mcp` is a local MCP server (check copy, generate template drafts, list the queue, show a draft; nothing approves, schedules, exports or calls an AI provider), `plumbstudio mcp setup --client ...` connects a client, and `plumbstudio skill install|path` ships a Claude skill. The Windows app runs the same server as `PlumbStudio.exe mcp`.
+- **Grounding check** on every revision: figures, claim phrases and quotes that the brief does not contain are flagged.
+- **Approval gate**: a revision with a failed check cannot be approved without an explicit, recorded override (`approve --force`, "Approve anyway"); unapproved copy can never be marked posted.
+- **Consent before AI**: the app names the provider host and the brief fields it will send and waits for a yes. `plumbstudio ai-status` says offline whether AI is ready and, if not, what is missing.
+- `plumbstudio export` (`.md`, `.html`, `.ics`, `.csv`, `.json`), a quickstart in `--help`, and next-step hints after `generate`.
+- One-line installers that verify the release's `SHA256SUMS.txt`, a PyPI publishing workflow (trusted publishing), and an unsigned MSIX build for Microsoft Store submission.
+
+### Changed
+- Offline templates write punctuated, channel-shaped copy; one primary action per screen; pages scroll on small windows; sample data is labelled as sample data.
+
+### Fixed
+- Saving never overwrites changes another program (the CLI, a second window) made meanwhile; it refuses and says how to reload. Files are written atomically.
+- Scheduling, rescheduling, undo/redo and bulk actions can no longer leave a draft and its schedule disagreeing or record the same copy as posted twice.
+- Damaged workspace, schedule, preset or backup files give a clear error instead of a traceback or an emptied workspace; restore keeps a copy of what it replaces.
+- Many smaller fixes to the claim and banned-term checks, AI fallback notices, Anthropic reply length, `.ics` line endings and key lookup (PlumbCenter's `secrets/<id>.bin` first).
 
 ### Security
-- CSV export neutralises formula cells (also behind leading whitespace); iCalendar export escapes CR/LF and control characters; Markdown export contains user text (quoted copy, escaped pipes, backticks and `<`).
-- Provider redirects must keep scheme, host and port, so an API key is never sent to another port or over plain `http://`.
-- DPAPI key files are found by PlumbCenter's file-name rule, which also stops a provider id from reading files outside the secrets folder. A DPAPI file is tried even when `providers.json` says the key is in the keyring.
+- Exports treat workspace text as untrusted: CSV formulas are neutralised, iCalendar text is escaped, Markdown export quotes draft copy.
+- A provider redirect that changes scheme, host or port is refused, so an API key is never sent elsewhere.
+- Vulnerabilities are reported through GitHub private vulnerability reporting (SECURITY.md).
 
 ## [1.1.0] - 2026-12-01
 
@@ -130,4 +128,5 @@ The first feature release after 1.0: faster onboarding, safer review, and a one-
 - Standalone preview (`python demo/run.py` and `demo/fixture.json`) remains 100% intact and backwards compatible.
 - All CLI workflows (`plumbstudio generate`, `queue`, `inspect`, `revise`, `request-changes`, `approve`, `schedule`, `deliver`, `schedules`) remain backwards compatible.
 
+[1.2.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.2.0
 [1.1.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.1.0

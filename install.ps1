@@ -17,7 +17,7 @@
         .\install.ps1 -Uninstall
 
     Settings (parameter, or environment variable when piped into iex):
-        -Version        / PLUMBSTUDIO_VERSION        release to install (default 1.1.0)
+        -Version        / PLUMBSTUDIO_VERSION        release to install (default 1.2.0)
         -InstallDir     / PLUMBSTUDIO_INSTALL_DIR    default %LOCALAPPDATA%\Programs\PlumbStudio
         -ReleaseBase    / PLUMBSTUDIO_RELEASE_BASE   URL or local folder holding the release assets
         -DesktopShortcut/ PLUMBSTUDIO_DESKTOP_SHORTCUT=1
@@ -25,7 +25,7 @@
         -Uninstall      / PLUMBSTUDIO_UNINSTALL=1
 #>
 param(
-    [string]$Version = $(if ($env:PLUMBSTUDIO_VERSION) { $env:PLUMBSTUDIO_VERSION } else { "1.1.0" }),
+    [string]$Version = $(if ($env:PLUMBSTUDIO_VERSION) { $env:PLUMBSTUDIO_VERSION } else { "1.2.0" }),
     [string]$InstallDir = $(if ($env:PLUMBSTUDIO_INSTALL_DIR) { $env:PLUMBSTUDIO_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\PlumbStudio" }),
     [string]$ReleaseBase = $env:PLUMBSTUDIO_RELEASE_BASE,
     [switch]$DesktopShortcut = ($env:PLUMBSTUDIO_DESKTOP_SHORTCUT -eq "1"),

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/plumbnote/plumbstudio/blob/main/plumbstudio/reference/brand.schema.json",
+  "title": "PlumbStudio brand guidelines",
+  "description": "Brand guidelines: the `brand` object of a brief, or a separate file for `plumbstudio generate --brand`. Unknown fields are refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "voice": {"type": "string", "description": "e.g. Practical and direct"},
+    "editorial_guidelines": {"type": "string"},
+    "banned_terms": {"type": "array", "items": {"type": "string"}, "description": "Words that fail banned_terms (plural and -ed/-ing forms count)"},
+    "channel_max_lengths": {
+      "type": "object",
+      "description": "Character limit per channel (subject + body). Defaults: Social 280, every other channel 2000",
+      "additionalProperties": {"type": "integer", "minimum": 1}
+    }
+  }
+}

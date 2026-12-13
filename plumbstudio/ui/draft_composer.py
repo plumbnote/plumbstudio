@@ -46,7 +46,8 @@ from plumbstudio.models import preview_text, status_label
 _REVIEW_ACTIONS = {"approve": "approved", "request_changes": "requested changes on"}
 from plumbstudio.ui.briefs import find_brief
 from plumbstudio.ui.scorecard_widget import CampaignScorecardWidget
-from plumbstudio.ui.theme import status_pill_colors
+from plumbnote_common.qt.widgets import EmptyState
+from plumbstudio.ui.theme import get_tokens, status_pill_colors
 from plumbstudio.ui.undo_stack import push_snapshot
 
 STATUSES = (
@@ -120,9 +121,9 @@ class DraftComposerWidget(QWidget):
         self.draft_list.setAccessibleName("Editorial review queue (multi-select enabled)")
         self.draft_list.setTextElideMode(Qt.ElideRight)
         self.draft_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.empty_label = QLabel()
-        self.empty_label.setObjectName("mutedLabel")
-        self.empty_label.setWordWrap(True)
+        self.empty_state = EmptyState("inbox", "No drafts yet")
+        self.empty_state.setObjectName("draftEmptyState")
+        self.empty_state.set_icon_color(get_tokens(theme_mode).text_muted)
 
         self.subject_input = QLineEdit()
         self.subject_input.setObjectName("draftSubject")
@@ -133,7 +134,7 @@ class DraftComposerWidget(QWidget):
         self.body_input.setAcceptRichText(False)
         self.body_input.setTabChangesFocus(True)
         self.length_label = QLabel()
-        self.length_label.setObjectName("mutedLabel")
+        self.length_label.setProperty("role", "muted")
         self.author_input = QLineEdit()
         self.author_input.setObjectName("draftAuthor")
         self.author_input.setPlaceholderText("Your name (recorded on actions)")
@@ -141,17 +142,16 @@ class DraftComposerWidget(QWidget):
         self.note_input.setObjectName("draftNote")
         self.note_input.setPlaceholderText("Revision note or requested change")
         self.review_log = QLabel()
-        self.review_log.setObjectName("mutedLabel")
+        self.review_log.setProperty("role", "muted")
         self.review_log.setWordWrap(True)
         self.review_log.setTextFormat(Qt.PlainText)
 
-        self.save_revision_btn = QPushButton("Save Revision")
-        self.save_revision_btn.setObjectName("secondaryButton")
+        self.save_revision_btn = QPushButton("Save revision")
         self.save_revision_btn.setShortcut("Ctrl+S")
         self.approve_btn = QPushButton("Approve")
+        self.approve_btn.setProperty("variant", "primary")
         self.approve_btn.setObjectName("draftApproveBtn")
-        self.request_changes_btn = QPushButton("Request Changes")
-        self.request_changes_btn.setObjectName("secondaryButton")
+        self.request_changes_btn = QPushButton("Request changes")
 
         self.revision_list = QListWidget()
         self.revision_list.setObjectName("draftRevisionList")
@@ -181,11 +181,11 @@ class DraftComposerWidget(QWidget):
         self.empty_state_panel.setObjectName("draftEmptyStatePanel")
         empty_actions = QVBoxLayout(self.empty_state_panel)
         empty_actions.setContentsMargins(0, 6, 0, 0)
-        self.empty_load_sample_btn = QPushButton("Load Sample Workspace")
+        self.empty_load_sample_btn = QPushButton("Load sample workspace")
         self.empty_load_sample_btn.setObjectName("emptyLoadSampleBtn")
-        self.empty_load_sample_btn.setProperty("secondary", True)
         self.empty_load_sample_btn.setAccessibleName("Load sample workspace drafts")
         self.empty_new_brief_btn = QPushButton("Go to Brief && Brand")
+        self.empty_new_brief_btn.setProperty("variant", "primary")
         self.empty_new_brief_btn.setObjectName("emptyNewBriefBtn")
         self.empty_new_brief_btn.setAccessibleName("Go to Brief and Brand editor")
         self.empty_load_sample_btn.clicked.connect(
@@ -197,23 +197,21 @@ class DraftComposerWidget(QWidget):
         empty_actions.addWidget(self.empty_new_brief_btn)
         empty_actions.addWidget(self.empty_load_sample_btn)
 
-        self.bulk_approve_btn = QPushButton("Bulk Approve")
+        self.bulk_approve_btn = QPushButton("Bulk approve")
         self.bulk_approve_btn.setObjectName("draftBulkApproveBtn")
         self.bulk_approve_btn.setToolTip(
             "Approve every selected draft whose checks pass. Drafts with failed checks are skipped."
         )
         self.bulk_approve_btn.setAccessibleName("Bulk approve selected drafts")
-        self.bulk_reschedule_btn = QPushButton("Bulk Schedule")
+        self.bulk_reschedule_btn = QPushButton("Bulk schedule")
         self.bulk_reschedule_btn.setObjectName("draftBulkRescheduleBtn")
         self.bulk_reschedule_btn.setAccessibleName("Bulk schedule or reschedule selected drafts")
-        self.bulk_export_btn = QPushButton("Bulk Export…")
+        self.bulk_export_btn = QPushButton("Bulk export…")
         self.bulk_export_btn.setObjectName("draftBulkExportBtn")
         self.bulk_export_btn.setAccessibleName("Export selected drafts as Markdown")
         self.bulk_approve_btn.clicked.connect(lambda _c=False: self._bulk_approve_clicked())
         self.bulk_reschedule_btn.clicked.connect(lambda _c=False: self._bulk_reschedule_clicked())
         self.bulk_export_btn.clicked.connect(self._bulk_export_dialog)
-        for button in (self.bulk_approve_btn, self.bulk_reschedule_btn, self.bulk_export_btn):
-            button.setProperty("secondary", True)
 
         bulk_row = QHBoxLayout()
         bulk_row.setContentsMargins(0, 4, 0, 0)
@@ -223,7 +221,7 @@ class DraftComposerWidget(QWidget):
 
         queue_layout.addWidget(self.draft_list, 1)
         queue_layout.addLayout(bulk_row)
-        queue_layout.addWidget(self.empty_label)
+        queue_layout.addWidget(self.empty_state, 1)
         queue_layout.addWidget(self.empty_state_panel)
 
         # Editor column
@@ -239,9 +237,8 @@ class DraftComposerWidget(QWidget):
         self.hygiene_status_label.setObjectName("draftHygieneStatus")
         self.hygiene_status_label.setAccessibleName("Link, UTM, and length hygiene status")
         self.hygiene_status_label.setWordWrap(True)
-        self.hygiene_fix_btn = QPushButton("Fix Links / UTM / Length")
+        self.hygiene_fix_btn = QPushButton("Fix links, UTM and length")
         self.hygiene_fix_btn.setObjectName("draftHygieneFixBtn")
-        self.hygiene_fix_btn.setProperty("secondary", True)
         self.hygiene_fix_btn.setAccessibleName("Apply one-click link, UTM, and length hygiene fixes")
         self.hygiene_fix_btn.clicked.connect(
             lambda _c=False: self.apply_one_click_hygiene_fix()
@@ -331,6 +328,12 @@ class DraftComposerWidget(QWidget):
 
     # -- public API --------------------------------------------------------
 
+    COMPACT_BELOW = 1000  # px of page width
+
+    def set_compact(self, compact: bool) -> None:
+        """Queue, editor and review one above the other when the page is narrow (900 px window)."""
+        self.main_splitter.setOrientation(Qt.Vertical if compact else Qt.Horizontal)
+
     def set_queue(self, queue: EditorialQueue) -> None:
         self._queue = queue
         self._clear_editor()
@@ -339,6 +342,7 @@ class DraftComposerWidget(QWidget):
 
     def set_theme_mode(self, mode: str) -> None:
         self._theme_mode = mode
+        self.empty_state.set_icon_color(get_tokens(mode).text_muted)
         self._highlighter.mode = mode
         self._highlighter.rehighlight()
         if self.is_dirty():
@@ -387,6 +391,7 @@ class DraftComposerWidget(QWidget):
         }
 
     def _restore_queue_and_schedules(self, state: dict) -> None:
+        self._queue.check_unchanged(self._scheduler)  # refuse before either file is written
         self._queue.drafts = {
             did: DraftItem.from_dict(dict(ddata))
             for did, ddata in state["drafts"].items()
@@ -436,6 +441,7 @@ class DraftComposerWidget(QWidget):
                 before,
                 self._snapshot_queue_and_schedules(),
                 self._restore_queue_and_schedules,
+                self._snapshot_queue_and_schedules,
             )
             self.refresh_queue_list()
             self.draft_updated.emit(targets[0])
@@ -465,17 +471,13 @@ class DraftComposerWidget(QWidget):
         targets = draft_ids if draft_ids is not None else self.selected_draft_ids()
         if not targets:
             return 0
-        target_when = when or (
-            (datetime.now(timezone.utc) + timedelta(hours=2))
-            .replace(microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        target_when = when or (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()  # normalised by the scheduler
 
         prev_scheduler = self._scheduler
         self._scheduler = sched
         before = self._snapshot_queue_and_schedules()
         updated = 0
+        stale: Optional[StaleFileError] = None
         for did in targets:
             draft = self._queue.get_draft(did)
             if not draft:
@@ -490,14 +492,16 @@ class DraftComposerWidget(QWidget):
                 self._queue.check_unchanged(sched)
                 if existing:
                     sched.reschedule(existing[-1].schedule_id, target_when, drafts=self._queue.drafts)
+                    self._queue.save()
                 elif draft.status == "approved":
                     sched.schedule(draft, target_when)
                     self._queue.save()
                 else:
                     self.bulk_skipped += 1
                     continue
-            except StaleFileError:
-                raise  # not "skipped": another program changed the files, so say so
+            except StaleFileError as exc:
+                stale = exc  # not "skipped": another program changed the files, so stop and say so
+                break
             except ValueError:
                 self.bulk_skipped += 1
                 continue
@@ -510,20 +514,21 @@ class DraftComposerWidget(QWidget):
                 before,
                 self._snapshot_queue_and_schedules(),
                 self._restore_queue_and_schedules,
+                self._snapshot_queue_and_schedules,
             )
             self.refresh_queue_list()
             self.draft_updated.emit(targets[0])
         else:
             self._scheduler = prev_scheduler
+        if stale and updated:
+            raise StaleFileError(f"Scheduled {updated} draft(s) (undo with Ctrl+Z), then stopped: {stale}")
+        if stale:
+            raise stale
         return updated
 
     def _bulk_reschedule_clicked(self) -> None:
-        default = (
-            (datetime.now(timezone.utc) + timedelta(hours=2))
-            .replace(minute=0, second=0, microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        in_two_hours = datetime.now(timezone.utc) + timedelta(hours=2)
+        default = normalize_utc(in_two_hours.replace(minute=0, second=0).isoformat())
         when, ok = QInputDialog.getText(
             self,
             "Bulk schedule",
@@ -568,7 +573,7 @@ class DraftComposerWidget(QWidget):
         if path:
             try:
                 self.bulk_export_markdown(path)
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 QMessageBox.warning(self, "Bulk export failed", str(exc))
 
     def _promote_ab_variant(self, copy_text: str) -> None:
@@ -716,11 +721,12 @@ class DraftComposerWidget(QWidget):
         self._refresh_scorecard()
 
         if not self._queue.list_drafts():
-            self.empty_label.setText("No drafts yet. Generate some from Brief & Brand.")
+            self.empty_state.set_text("No drafts yet", "Generate drafts from a brief, or load the sample workspace.", "inbox")
         elif not drafts:
-            self.empty_label.setText("No drafts match these filters.")
-        else:
-            self.empty_label.setText("")
+            self.empty_state.set_text("No drafts match these filters", "Change the status or channel filter.", "search")
+        self.empty_state.set_icon_color(get_tokens(self._theme_mode).text_muted)
+        self.empty_state.setVisible(not drafts)
+        self.draft_list.setVisible(bool(drafts))
 
         if not dirty:
             if selected is not None:
@@ -934,7 +940,6 @@ class DraftComposerWidget(QWidget):
             text.setPlainText(subject + rev.body)
             column.addWidget(text)
             open_button = QPushButton("Edit")
-            open_button.setObjectName("secondaryButton")
             open_button.clicked.connect(
                 lambda _checked=False, did=sibling.draft_id: self._open_sibling(did)
             )

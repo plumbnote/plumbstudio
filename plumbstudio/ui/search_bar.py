@@ -60,7 +60,6 @@ class GlobalSearchBar(QWidget):
             self.tag_combo.addItem(label, value)
 
         self.clear_btn = QPushButton("Clear")
-        self.clear_btn.setObjectName("secondaryButton")
 
         self.results_list = QListWidget()
         self.results_list.setObjectName("globalSearchResults")

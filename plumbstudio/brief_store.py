@@ -51,7 +51,7 @@ class BriefStore:
     def save_briefs(self, briefs: List[Brief]) -> None:
         """Replace ``briefs.json`` with the given briefs."""
         payload = {"briefs": [brief.to_dict() for brief in briefs]}
-        self._write_json(self.briefs_path, payload)
+        write_json_atomic(self.briefs_path, payload)
 
     def load_brief(self, brief_id: Optional[str] = None) -> Optional[Brief]:
         """Return one brief. With no id, return the first saved brief."""
@@ -87,7 +87,7 @@ class BriefStore:
 
     def save_brand(self, brand: BrandGuidelines) -> None:
         """Write brand guidelines to ``.plumbstudio/brand.json``."""
-        self._write_json(self.brand_path, brand.to_dict())
+        write_json_atomic(self.brand_path, brand.to_dict())
 
     def import_brief(self, path: PathLike) -> Brief:
         """Validate a brief JSON file and store it."""
@@ -98,7 +98,7 @@ class BriefStore:
     def export_brief(self, brief: Brief, path: PathLike) -> Path:
         """Write one brief to a JSON file outside the store."""
         target = Path(path)
-        self._write_json(target, brief.to_dict())
+        write_json_atomic(target, brief.to_dict())
         return target
 
     def import_brand(self, path: PathLike) -> BrandGuidelines:
@@ -110,7 +110,7 @@ class BriefStore:
     def export_brand(self, brand: BrandGuidelines, path: PathLike) -> Path:
         """Write brand guidelines to a JSON file outside the store."""
         target = Path(path)
-        self._write_json(target, brand.to_dict())
+        write_json_atomic(target, brand.to_dict())
         return target
 
     def _read_json(self, path: Path) -> Any:
@@ -120,9 +120,6 @@ class BriefStore:
             return json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError(f"Could not read {path.name}: {exc}") from exc
-
-    def _write_json(self, path: Path, payload: Any) -> None:
-        write_json_atomic(path, payload)
 
 
 def _brief_items(data: Any) -> List[Dict[str, Any]]:
