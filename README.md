@@ -123,6 +123,7 @@ plumbstudio schedule <draft_id> --at "2027-06-01T10:00:00Z"   # a past time need
 plumbstudio mark-posted [<schedule_id>] [--all-due] [--as-of "2026-12-01T12:00:00Z"]   # unreleased; v1.1.0: deliver
 plumbstudio schedules [--status scheduled|delivered|failed] [--channel Email|Social|...]
 plumbstudio export campaign.md        # or .html, .ics, .csv, .json (unreleased)
+plumbstudio ai-status [--provider groq]   # is AI set up, and if not, what is missing (unreleased)
 
 plumbstudio-gui --workspace path/to/workspace.json   # open a workspace
 plumbstudio-gui --import-brief brief.json            # start from a brief
@@ -130,15 +131,22 @@ plumbstudio-gui --import-brief brief.json            # start from a brief
 
 ### Exit codes
 
-The same table in every Plumb app *(unreleased; see the changelog for what changed)*:
+The same table in every Plumb app:
 
-| Code | Meaning | In PlumbStudio |
-|---|---|---|
-| 0 | Success; nothing wrong found | The command did what it says. |
-| 1 | Ran fine, and the result is negative | A rule refused the action and nothing changed: `approve` of a revision with a failed check (without `--force`) or one already approved, `schedule` of a draft that is not approved or already scheduled, `mark-posted` of a revision that is no longer approved. `mark-posted --all-due` also exits 1 when it blocked such schedules. |
-| 2 | Usage, configuration or input error | Bad flags, a brief or brand file that is missing, not JSON or has wrong fields, an invalid date, an unknown draft or schedule id, a damaged workspace file, an export to an unsupported type or over a data file. |
-| 3 | Runtime or environment error | A workspace file could not be written, or another program changed it since it was read; `plumbstudio gui` without the `gui` extra; an unexpected internal error. |
-| 130 | Interrupted (Ctrl+C) | |
+| Code | Meaning |
+|---|---|
+| 0 | Success; nothing wrong found |
+| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied |
+| 2 | Usage, configuration or input error (bad flags, bad config file, unreadable/invalid/empty input) |
+| 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
+| 130 | Interrupted (Ctrl-C) |
+
+In PlumbStudio *(unreleased; see the changelog for what changed)*:
+
+- **0**: the command did what it says.
+- **1**: a rule refused the action and nothing changed: `approve` of a revision with a failed check (without `--force`) or one already approved, `schedule` of a draft that is not approved or already scheduled, `mark-posted` of a revision that is no longer approved. `mark-posted --all-due` also exits 1 when it blocked such schedules, and `ai-status` when AI is not ready.
+- **2**: bad flags, a brief or brand file that is missing, not JSON or has wrong fields, an invalid date, an unknown draft or schedule id, a damaged workspace file, an export to an unsupported type or over a data file, a `providers.json` that `ai-status` cannot read.
+- **3**: a workspace file could not be written, or another program changed it since it was read; `plumbstudio gui` without the `gui` extra; an unexpected internal error.
 
 Errors are one line on stderr, `plumbstudio: error: ...`. Add `--debug` (before the command) or set `PLUMB_DEBUG=1` to also print the traceback. `plumbstudio-gui` exits 2 if the workspace file is damaged and 3 if it cannot be read.
 
@@ -147,6 +155,8 @@ Without `--workspace`, the CLI and the app use `~/.plumbstudio/workspace.json` *
 ## AI providers
 
 AI generation is off by default. With **Use AI generation** ticked, PlumbStudio reads `~/.plumbnote/providers.json`, the shared file [PlumbCenter](https://github.com/plumbnote/plumbcenter) manages, and resolves keys from the OS keyring, Windows DPAPI or environment variables. Before the first request to a provider in a session it asks for your consent and lists what is sent: the product brief, product facts, audience notes, brand voice, editorial guidelines and banned terms. The request tells the model to use only those facts, and the result goes through the same grounding check as any other revision. If no provider is set up, a key is missing, the provider returns an error or you're offline, that channel uses the local template, the draft is labelled accordingly and the notice says why (for example "HTTP 401") *(the reason is unreleased)*.
+
+To see whether AI is ready without sending anything, run `plumbstudio ai-status` *(unreleased)*. It reads `providers.json`, looks the key up the same way the app does, and prints the provider, its host and where the key was found (never the key), or exactly what is missing and how to fix it (exit 0 ready, 1 not ready, 2 unreadable file). The app shows the same reason under **Use AI generation**, and when AI is not ready it generates from the templates without asking to send anything.
 
 ## Configuration
 

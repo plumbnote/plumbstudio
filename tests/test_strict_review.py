@@ -500,7 +500,7 @@ def test_exit_code_2_for_not_found_and_missing_argument(tmp_path, capsys):
     assert _cli(tmp_path, "mark-posted") == 2
 
 
-def test_exit_code_3_when_the_gui_extra_is_missing(tmp_path, monkeypatch):
+def test_exit_code_3_when_the_gui_extra_is_missing(tmp_path, monkeypatch, capsys):
     import builtins
 
     real = builtins.__import__
@@ -512,6 +512,8 @@ def test_exit_code_3_when_the_gui_extra_is_missing(tmp_path, monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", fake)
     assert _cli(tmp_path, "gui") == 3  # a missing dependency
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and err[0].startswith("plumbstudio: error:") and "plumbstudio[gui]" in err[0]
 
 
 # -- overnight pass 1: hostile audit of the fixes -----------------------------------
