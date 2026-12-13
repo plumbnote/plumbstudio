@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in PlumbStudio doesn't work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Report security problems privately (see SECURITY.md), not here. Remove API keys and private copy from anything you paste.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Commands or clicks, from a fresh start if you can. A brief or workspace with made-up data helps most.
+      placeholder: |
+        1. plumbstudio generate brief.json
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PlumbStudio version
+      placeholder: output of `plumbstudio --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options: [install.ps1 (Windows app), install.sh, pip or pipx, uvx, from source, the Claude Code plugin]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output
+      description: Run the command again with --debug (before the command) and paste the traceback.
+      render: text

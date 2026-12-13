@@ -15,7 +15,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, List, Optional
 
-from . import __version__
+from . import __version__, guide
 from ._io import write_json_atomic
 from .brief_store import find_saved_brief, store_for_workspace
 from .generator import DEFAULT_CHANNELS, generate_drafts, run_guideline_checks
@@ -102,8 +102,108 @@ TOOLS: List[Dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "get_reference",
+        "description": (
+            "Read PlumbStudio reference material as text: the same content as the plumbstudio:// resources, "
+            "for clients that only support tools. Topics: guide (step-by-step tours), checks (what each check "
+            "does), workflow (how an agent should use PlumbStudio), brief-schema and brand-schema (JSON Schema), "
+            "example-brief (a complete brief). Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"topic": {"type": "string", "enum": None}},
+            "required": ["topic"],
+            "additionalProperties": False,
+        },
+    },
 ]
 _SCHEMAS = {tool["name"]: tool["inputSchema"] for tool in TOOLS}
+
+INSTRUCTIONS = (
+    "PlumbStudio turns a product brief into Email, Social, LinkedIn and Blog drafts and checks every revision "
+    "against the brief: claims and figures not in the brief, banned terms, length, CTA and product mentions. "
+    "Briefs are JSON (read plumbstudio://schema/brief, or get_reference with topic brief-schema; an example "
+    "is plumbstudio://examples/brief). Typical flow: check_copy on any copy you write; generate_drafts into a "
+    "workspace folder the user names; list_queue and show_draft to read the results. Nothing here approves, "
+    "schedules, exports, publishes or calls an AI provider: a person does that in PlumbStudio."
+)
+
+_REFERENCE_DIR = Path(__file__).with_name("reference")
+# uri -> (topic for get_reference, title, mimeType, loader)
+RESOURCES: Dict[str, Any] = {
+    "plumbstudio://docs/guide": ("guide", "Guided tours of PlumbStudio's screens", "text/markdown",
+                                  lambda: guide.render()),
+    "plumbstudio://docs/checks": ("checks", "What each PlumbStudio check does", "text/markdown",
+                                   lambda: (_REFERENCE_DIR / "checks.md").read_text(encoding="utf-8")),
+    "plumbstudio://docs/workflow": ("workflow", "Using PlumbStudio from an agent", "text/markdown",
+                                     lambda: skill_source().read_text(encoding="utf-8")),
+    "plumbstudio://schema/brief": ("brief-schema", "Brief JSON Schema", "application/schema+json",
+                                    lambda: (_REFERENCE_DIR / "brief.schema.json").read_text(encoding="utf-8")),
+    "plumbstudio://schema/brand": ("brand-schema", "Brand guidelines JSON Schema", "application/schema+json",
+                                    lambda: (_REFERENCE_DIR / "brand.schema.json").read_text(encoding="utf-8")),
+    "plumbstudio://examples/brief": ("example-brief", "Example brief (the demo's)", "application/json",
+                                      lambda: Path(__file__).with_name("demo_brief.json").read_text(encoding="utf-8")),
+}
+_TOPICS = {topic: uri for uri, (topic, *_rest) in RESOURCES.items()}
+_SCHEMAS["get_reference"]["properties"]["topic"]["enum"] = list(_TOPICS)
+
+PROMPTS: List[Dict[str, Any]] = [
+    {
+        "name": "draft_campaign",
+        "title": "Draft a campaign from a brief",
+        "description": "Generate template drafts from a brief into a workspace and summarise what needs a reviewer.",
+        "arguments": [
+            {"name": "brief_path", "description": "A brief JSON file", "required": True},
+            {"name": "workspace", "description": "An existing folder for the workspace", "required": True},
+        ],
+    },
+    {
+        "name": "review_copy",
+        "title": "Check copy against a brief",
+        "description": "Run PlumbStudio's checks on a piece of copy and suggest fixes that stay within the brief.",
+        "arguments": [
+            {"name": "text", "description": "The copy to check", "required": True},
+            {"name": "channel", "description": "Email, Social, LinkedIn or Blog", "required": True},
+            {"name": "brief_path", "description": "Optional brief JSON file to ground claims", "required": False},
+        ],
+    },
+    {
+        "name": "write_brief",
+        "title": "Write a brief",
+        "description": "Turn a product description into a valid PlumbStudio brief JSON file.",
+        "arguments": [{"name": "description", "description": "What the product is and who it is for",
+                       "required": True}],
+    },
+]
+
+
+def prompt_text(name: str, args: Dict[str, str]) -> str:
+    """The user message a prompt expands to. Raises ValueError for an unknown prompt or a missing argument."""
+    spec = next((p for p in PROMPTS if p["name"] == name), None)
+    if spec is None:
+        raise ValueError(f"Unknown prompt: {name!r}")
+    for argument in spec["arguments"]:
+        if argument["required"] and not str(args.get(argument["name"]) or "").strip():
+            raise ValueError(f"Prompt {name} needs the argument {argument['name']!r}")
+    if name == "draft_campaign":
+        return (f"Use PlumbStudio's generate_drafts tool with brief_path {args['brief_path']!r} and workspace "
+                f"{args['workspace']!r} for all four channels (Email, Social, LinkedIn, Blog). Then call "
+                "list_queue, and show_draft for every draft with a failed check. Summarise each draft's channel, "
+                "id and any failed checks with the reason given, and say what a reviewer should fix. Do not "
+                "claim anything was approved, scheduled or published: a person does that in PlumbStudio.")
+    if name == "review_copy":
+        brief = f" and brief_path {args['brief_path']!r}" if args.get("brief_path") else " (no brief: say that " \
+            "nothing grounds its figures or claims)"
+        return (f"Call PlumbStudio's check_copy tool on this {args['channel']} copy{brief}. For each failed "
+                "check, explain it and propose a corrected version that only states facts from the brief "
+                "(read plumbstudio://docs/checks or get_reference topic checks if a rule is unclear). Then run "
+                f"check_copy again on your version.\n\nCopy:\n{args['text']}")
+    return ("Write a PlumbStudio brief as JSON for the product described below. Follow the schema in "
+            "plumbstudio://schema/brief (or get_reference topic brief-schema) and the example in "
+            "plumbstudio://examples/brief. product, benefit, cta and audience are required. Put every fact the "
+            "copy may state, with its figures, in product_facts; do not invent facts the description does not "
+            f"give. Show the JSON and ask where to save it.\n\nDescription:\n{args['description']}")
 
 
 def check(value: Any, schema: Dict[str, Any], where: str = "arguments") -> Optional[str]:
@@ -208,8 +308,12 @@ def _show_draft(args: Dict[str, Any]) -> str:
     return _cli_output("cmd_inspect", workspace, draft_id=args["draft_id"])
 
 
+def _get_reference(args: Dict[str, Any]) -> str:
+    return RESOURCES[_TOPICS[args["topic"]]][3]()
+
+
 _HANDLERS = {"check_copy": _check_copy, "generate_drafts": _generate, "list_queue": _list_queue,
-             "show_draft": _show_draft}
+             "show_draft": _show_draft, "get_reference": _get_reference}
 
 
 def call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -240,11 +344,36 @@ def handle(message: Any) -> Optional[Dict[str, Any]]:
     if method == "initialize":
         wanted = params.get("protocolVersion")
         return _ok(ident, {"protocolVersion": wanted if wanted in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
-                           "capabilities": {"tools": {}}, "serverInfo": {"name": APP, "version": __version__}})
+                           "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+                           "serverInfo": {"name": APP, "title": "PlumbStudio", "version": __version__},
+                           "instructions": INSTRUCTIONS})
     if method == "ping":
         return _ok(ident, {})
     if method == "tools/list":
         return _ok(ident, {"tools": TOOLS})
+    if method == "resources/list":
+        return _ok(ident, {"resources": [{"uri": uri, "name": topic, "title": title, "mimeType": mime}
+                                         for uri, (topic, title, mime, _load) in RESOURCES.items()]})
+    if method == "resources/templates/list":
+        return _ok(ident, {"resourceTemplates": []})
+    if method == "resources/read":
+        uri = params.get("uri")
+        if uri not in RESOURCES:
+            return _error(ident, -32002, f"Resource not found: {uri!r}")
+        return _ok(ident, {"contents": [{"uri": uri, "mimeType": RESOURCES[uri][2], "text": RESOURCES[uri][3]()}]})
+    if method == "prompts/list":
+        return _ok(ident, {"prompts": PROMPTS})
+    if method == "prompts/get":
+        arguments = params.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            return _error(ident, -32602, "arguments must be an object")
+        try:
+            text = prompt_text(str(params.get("name")), {k: str(v) for k, v in arguments.items()})
+        except ValueError as exc:
+            return _error(ident, -32602, str(exc))
+        spec = next(p for p in PROMPTS if p["name"] == params.get("name"))
+        return _ok(ident, {"description": spec["description"],
+                           "messages": [{"role": "user", "content": {"type": "text", "text": text}}]})
     if method == "tools/call":
         name, arguments = params.get("name"), params.get("arguments") or {}
         if name not in _HANDLERS:

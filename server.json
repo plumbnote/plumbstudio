@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.plumbnote/plumbstudio",
+  "title": "PlumbStudio",
+  "description": "Draft Email, Social, LinkedIn and Blog copy from a brief and check it for unsupported claims, offline.",
+  "repository": {
+    "url": "https://github.com/plumbnote/plumbstudio",
+    "source": "github"
+  },
+  "websiteUrl": "https://plumbnote.github.io/plumbstudio/",
+  "version": "1.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "plumbstudio",
+      "version": "1.2.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

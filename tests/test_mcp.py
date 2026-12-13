@@ -57,11 +57,11 @@ class TestServerRoundTrip(unittest.TestCase):
         ])
         init = answers[1]["result"]
         self.assertEqual(init["protocolVersion"], "2024-11-05")
-        self.assertEqual(init["capabilities"], {"tools": {}})
+        self.assertEqual(init["capabilities"], {"tools": {}, "resources": {}, "prompts": {}})
         self.assertEqual(init["serverInfo"]["name"], "plumbstudio")
 
         tools = answers[2]["result"]["tools"]
-        self.assertEqual([t["name"] for t in tools], ["check_copy", "generate_drafts", "list_queue", "show_draft"])
+        self.assertEqual([t["name"] for t in tools], ["check_copy", "generate_drafts", "list_queue", "show_draft", "get_reference"])
         for tool in tools:
             self.assertFalse(tool["inputSchema"]["additionalProperties"])
             self.assertTrue(tool["inputSchema"]["required"])
@@ -86,12 +86,66 @@ class TestServerRoundTrip(unittest.TestCase):
         self.assertTrue(answers[6]["result"]["isError"])
         self.assertIn("unknown 'extra'", answers[6]["result"]["content"][0]["text"])
         self.assertEqual(answers[None]["error"]["code"], -32700)
-        self.assertEqual(answers[7]["error"]["code"], -32601)
+        self.assertEqual(len(answers[7]["result"]["resources"]), len(mcp.RESOURCES))
         self.assertEqual(answers[8]["result"], {})
 
     def test_unknown_protocol_version_gets_the_default(self):
         answers = self.serve([_rpc(1, "initialize", {"protocolVersion": "1999-01-01"})])
         self.assertEqual(answers[1]["result"]["protocolVersion"], "2025-06-18")
+
+
+class TestResourcesAndPrompts(unittest.TestCase):
+    """Resources, prompts, instructions and get_reference, over real stdio."""
+
+    setUp, serve = TestServerRoundTrip.setUp, TestServerRoundTrip.serve
+
+    def test_resources_prompts_and_reference_over_stdio(self):
+        uris = list(mcp.RESOURCES)
+        lines = [_rpc(1, "initialize", {"protocolVersion": "2025-06-18"}), _rpc(2, "resources/list"),
+                 _rpc(3, "prompts/list"), _rpc(4, "resources/read", {"uri": "plumbstudio://nope"}),
+                 _rpc(5, "prompts/get", {"name": "draft_campaign", "arguments": {"brief_path": "b.json"}}),
+                 _rpc(6, "prompts/get", {"name": "write_brief", "arguments": {"description": "A pocket notebook"}}),
+                 _call(7, "get_reference", {"topic": "nope"})]
+        lines += [_rpc(100 + i, "resources/read", {"uri": uri}) for i, uri in enumerate(uris)]
+        lines += [_call(200 + i, "get_reference", {"topic": mcp.RESOURCES[uri][0]}) for i, uri in enumerate(uris)]
+        answers = self.serve(lines)
+        self.assertIn("check_copy", answers[1]["result"]["instructions"])
+        self.assertEqual([r["uri"] for r in answers[2]["result"]["resources"]], uris)
+        self.assertEqual([p["name"] for p in answers[3]["result"]["prompts"]],
+                         ["draft_campaign", "review_copy", "write_brief"])
+        self.assertEqual(answers[4]["error"]["code"], -32002)
+        self.assertIn("'workspace'", answers[5]["error"]["message"])
+        message = answers[6]["result"]["messages"][0]
+        self.assertEqual(message["role"], "user")
+        self.assertIn("A pocket notebook", message["content"]["text"])
+        self.assertTrue(answers[7]["result"]["isError"])
+        for i, uri in enumerate(uris):
+            (content,) = answers[100 + i]["result"]["contents"]
+            self.assertEqual(content["uri"], uri)
+            self.assertTrue(content["text"].strip())
+            if content["mimeType"].endswith("json"):
+                json.loads(content["text"])
+            reference = answers[200 + i]["result"]
+            self.assertFalse(reference["isError"])
+            self.assertEqual(reference["content"][0]["text"], content["text"])
+
+    def test_brief_schema_matches_the_importer(self):
+        from plumbstudio.importer import _BRAND_TYPES, _BRIEF_TYPES, REQUIRED_BRIEF_FIELDS
+
+        brief = json.loads(mcp.RESOURCES["plumbstudio://schema/brief"][3]())
+        brand = json.loads(mcp.RESOURCES["plumbstudio://schema/brand"][3]())
+        self.assertEqual(set(brief["properties"]), set(_BRIEF_TYPES))
+        self.assertEqual(brief["required"], REQUIRED_BRIEF_FIELDS)
+        self.assertEqual(set(brand["properties"]), set(_BRAND_TYPES))
+
+    def test_prompts_need_their_required_arguments(self):
+        for prompt in mcp.PROMPTS:
+            args = {a["name"]: "x" for a in prompt["arguments"]}
+            self.assertTrue(mcp.prompt_text(prompt["name"], args))
+            for argument in prompt["arguments"]:
+                if argument["required"]:
+                    with self.assertRaises(ValueError):
+                        mcp.prompt_text(prompt["name"], {**args, argument["name"]: ""})
 
 
 class TestTools(unittest.TestCase):

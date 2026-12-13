@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an idea for PlumbStudio.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem you're trying to solve
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you'd like PlumbStudio to do
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+  - type: markdown
+    attributes:
+      value: Check [ROADMAP.md](https://github.com/plumbnote/plumbstudio/blob/main/ROADMAP.md) first, including what PlumbStudio will not do (for example, publish to social networks).

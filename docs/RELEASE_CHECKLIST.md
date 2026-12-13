@@ -3,7 +3,7 @@
 Run through this before pushing a `vX.Y.Z` tag. The release workflow repeats the automated parts and refuses to publish if any fail.
 
 ## 1. Version and notes
-- [ ] `plumbstudio/__init__.py` `__version__`, `pyproject.toml`, `packaging/version_info.txt`, `install.ps1`, `install.sh` and a `## [X.Y.Z]` heading in `CHANGELOG.md` all name the new version (`tests/test_packaging.py` enforces this).
+- [ ] `plumbstudio/__init__.py` `__version__`, `pyproject.toml`, `packaging/version_info.txt`, `install.ps1`, `install.sh` and a `## [X.Y.Z]` heading in `CHANGELOG.md` all name the new version (`tests/test_packaging.py` enforces this), and so do `server.json` (both `version` fields), `plugins/plumbstudio/plugin.json` and `.claude-plugin/marketplace.json` (`tests/test_parity.py`).
 - [ ] The `CHANGELOG.md` entry has Added / Fixed / Changed sections written for users.
 - [ ] README screenshots are current: `python scripts/capture_screenshots.py`.
 
@@ -23,6 +23,7 @@ Run through this before pushing a `vX.Y.Z` tag. The release workflow repeats the
 
 ## 5. PyPI and Microsoft Store
 - [ ] After the **Release** workflow succeeds for the tag, **Publish to PyPI** (`publish.yml`) re-runs the tests on the tagged commit and uploads with trusted publishing (one-time setup on pypi.org: publisher `plumbnote/plumbstudio`, workflow `publish.yml`, environment `pypi`).
+- [ ] After the PyPI upload, the same workflow's **Publish to the MCP Registry** job runs `mcp-publisher` with GitHub OIDC (no token) and lists `server.json` as `io.github.plumbnote/plumbstudio`. The registry accepts it only if the PyPI README contains `mcp-name: io.github.plumbnote/plumbstudio` (it is at the top of `README.md`).
 - [ ] Download the `plumbstudio-msix` artifact from the Release run and submit it in Partner Center ([MICROSOFT_STORE.md](MICROSOFT_STORE.md)).
 
 ## 6. Repository hygiene

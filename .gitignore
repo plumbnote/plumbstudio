@@ -37,3 +37,6 @@ desktop.ini
 .vscode/
 *.swp
 *~
+
+# example output
+examples/*/out/
