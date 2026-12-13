@@ -21,6 +21,10 @@ jobs:
         with:
           python-version: "3.11"
 
+      # plumbnote-common 0.2 (design system) is not on PyPI yet: install it from GitHub first.
+      # TODO: pin plumbnote-common[qt]==0.2.0 from PyPI here once it is published.
+      - name: Install plumbnote-common
+        run: python -m pip install "plumbnote-common[qt] @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
       - name: Install build & test dependencies
         run: |
           python -m pip install --upgrade pip

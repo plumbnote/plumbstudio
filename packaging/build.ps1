@@ -50,6 +50,7 @@ try {
         "--add-data", "demo;demo",
         "--collect-submodules", "plumbstudio",
         "--collect-data", "plumbstudio",
+        "--collect-data", "plumbnote_common",   # bundled Inter / JetBrains Mono fonts and Lucide icons
         "plumbstudio/ui/app.py"
     )
 

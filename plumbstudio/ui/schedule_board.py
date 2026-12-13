@@ -9,6 +9,7 @@ from typing import Optional
 from PySide6.QtCore import QDate, QDateTime, Qt, QTimeZone, Signal
 from PySide6.QtGui import QColor, QTextCharFormat
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QAbstractItemView,
     QCalendarWidget,
     QComboBox,
@@ -32,7 +33,8 @@ from plumbstudio.models import ScheduleRecord, preview_text, status_label
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.scheduler import LocalSchedulingAdapter, parse_utc as _parse_utc
 from plumbstudio.ui.checklist_widget import PrePublishChecklistWidget
-from plumbstudio.ui.theme import status_pill_colors
+from plumbnote_common.qt.widgets import EmptyState
+from plumbstudio.ui.theme import get_tokens, status_pill_colors
 
 COLUMNS = ("When (UTC)", "Channel", "Draft", "Revision", "Status", "Schedule ID")
 STATUS_COLUMN = 4
@@ -69,34 +71,29 @@ class ScheduleBoardWidget(QWidget):
         self.schedule_datetime.setObjectName("scheduleDateTime")
 
         self.schedule_btn = QPushButton("Schedule")
+        self.schedule_btn.setProperty("variant", "primary")
         self.schedule_btn.setObjectName("scheduleBtn")
         self.publish_note = QLabel(
             "PlumbStudio plans posting dates; it does not publish to any channel. "
             "Export the calendar or the copy, post it yourself, then mark it posted here."
         )
-        self.publish_note.setObjectName("mutedLabel")
+        self.publish_note.setProperty("role", "muted")
         self.publish_note.setWordWrap(True)
-        self.run_due_btn = QPushButton("Mark Due as Posted")
+        self.run_due_btn = QPushButton("Mark due as posted")
         self.run_due_btn.setObjectName("scheduleRunDueBtn")
-        self.run_due_btn.setProperty("secondary", True)
         self.run_due_btn.setToolTip(
             "Records every item whose time has passed as posted. Nothing is sent."
         )
-        self.mark_delivered_btn = QPushButton("Mark Posted")
-        self.mark_delivered_btn.setObjectName("secondaryButton")
+        self.mark_delivered_btn = QPushButton("Mark posted")
         self.mark_delivered_btn.setToolTip("Records the selected item as posted. Nothing is sent.")
-        self.reschedule_btn = QPushButton("Reschedule Selected")
+        self.reschedule_btn = QPushButton("Reschedule selected")
         self.reschedule_btn.setObjectName("scheduleRescheduleBtn")
-        self.reschedule_btn.setProperty("secondary", True)
         self.reschedule_btn.setToolTip("Move the selected item to the date and time chosen above.")
         self.reschedule_btn.setAccessibleName("Reschedule selected item")
         self.export_json_btn = QPushButton("Export JSON…")
-        self.export_json_btn.setObjectName("secondaryButton")
         self.export_csv_btn = QPushButton("Export CSV…")
-        self.export_csv_btn.setObjectName("secondaryButton")
         self.export_ics_btn = QPushButton("Export .ics…")
         self.export_ics_btn.setObjectName("scheduleExportIcsBtn")
-        self.export_ics_btn.setProperty("secondary", True)
         self.export_ics_btn.setAccessibleName("Export campaign calendar as iCalendar (.ics)")
 
         self.calendar = QCalendarWidget()
@@ -106,9 +103,8 @@ class ScheduleBoardWidget(QWidget):
         for weekend in (Qt.Saturday, Qt.Sunday):
             self.calendar.setWeekdayTextFormat(weekend, self.calendar.weekdayTextFormat(Qt.Monday))
         self.show_all_btn = QPushButton("Show all dates")
-        self.show_all_btn.setObjectName("secondaryButton")
         self.filter_label = QLabel()
-        self.filter_label.setObjectName("mutedLabel")
+        self.filter_label.setProperty("role", "muted")
 
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(list(COLUMNS))
@@ -141,6 +137,12 @@ class ScheduleBoardWidget(QWidget):
         table_layout.setContentsMargins(0, 0, 0, 0)
         table_layout.addWidget(self.filter_label)
         table_layout.addWidget(self.table, 1)
+        self.empty_state = EmptyState(
+            "inbox", "Nothing scheduled yet",
+            "Approve a draft in Drafts & Review, then schedule it above.",
+        )
+        self.empty_state.setObjectName("scheduleEmptyState")
+        table_layout.addWidget(self.empty_state, 1)
 
         split = QSplitter(Qt.Horizontal)
         split.addWidget(calendar_panel)
@@ -149,14 +151,19 @@ class ScheduleBoardWidget(QWidget):
         split.setSizes([360, 600])
         split.setStretchFactor(1, 1)
 
-        action_row = QHBoxLayout()
-        action_row.addWidget(self.run_due_btn)
-        action_row.addWidget(self.mark_delivered_btn)
-        action_row.addWidget(self.reschedule_btn)
-        action_row.addStretch()
-        action_row.addWidget(self.export_ics_btn)
-        action_row.addWidget(self.export_json_btn)
-        action_row.addWidget(self.export_csv_btn)
+        status_actions = QHBoxLayout()
+        status_actions.addWidget(self.run_due_btn)
+        status_actions.addWidget(self.mark_delivered_btn)
+        status_actions.addWidget(self.reschedule_btn)
+        status_actions.addStretch()
+        export_actions = QHBoxLayout()
+        export_actions.addStretch()
+        export_actions.addWidget(self.export_ics_btn)
+        export_actions.addWidget(self.export_json_btn)
+        export_actions.addWidget(self.export_csv_btn)
+        action_row = self._action_rows = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        action_row.addLayout(status_actions, 1)
+        action_row.addLayout(export_actions)
 
         self.checklist_widget = PrePublishChecklistWidget(queue.workspace_path.parent)
 
@@ -196,6 +203,14 @@ class ScheduleBoardWidget(QWidget):
     def set_theme_mode(self, mode: str) -> None:
         self._theme_mode = mode
         self.refresh()
+
+    COMPACT_BELOW = 820  # px of page width
+
+    def set_compact(self, compact: bool) -> None:
+        """Status actions above export actions when the page is narrow (900 px window)."""
+        self._action_rows.setDirection(
+            QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
+        )
 
     def filter_by_day(self, day: Optional[QDate]) -> None:
         self._day_filter = day
@@ -256,13 +271,17 @@ class ScheduleBoardWidget(QWidget):
             day = self._day_filter.toString("yyyy-MM-dd")
             self.filter_label.setText(f"Scheduled for {day}: {len(records)}")
         else:
-            self.filter_label.setText(
-                f"All scheduled items: {len(records)}"
-                if records
-                else "Nothing scheduled yet. Approve a draft, then schedule it above."
-            )
-        colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
+            # With nothing scheduled the empty state below says it; no second line here.
+            self.filter_label.setText(f"All scheduled items: {len(records)}" if records else "")
+        colors = status_pill_colors(self._theme_mode)
         keys = {"delivered": "pass", "failed": "fail", "scheduled": "accent"}
+        self.table.setVisible(bool(records))
+        self.empty_state.setVisible(not records)
+        if self._day_filter is not None:
+            self.empty_state.set_text("Nothing on this day", "Pick another day, or show all dates.")
+        else:
+            self.empty_state.set_text("Nothing scheduled yet", "Approve a draft in Drafts & Review, then schedule it above.")
+        self.empty_state.set_icon_color(get_tokens(self._theme_mode).text_muted)
 
         self.table.blockSignals(True)
         self.table.clearSelection()

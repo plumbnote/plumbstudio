@@ -1,296 +1,124 @@
-"""Qt Style Sheets and theme helpers for PlumbStudio."""
+"""PlumbStudio's theme: the shared Plumbnote design system with PlumbStudio's accent.
+
+Tokens, stylesheet, fonts and icons live in ``plumbnote_common`` so every Plumb app looks the
+same (see its DESIGN.md). This module binds them to PlumbStudio (app id, accent), adds the few
+rules for widgets the shared vocabulary does not cover, and keeps the names the GUI already uses.
+"""
 
 from __future__ import annotations
 
-from string import Template
-from typing import Dict, Literal
+from typing import Dict, Literal, Optional
 
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QWidget
+from plumbnote_common import design
+from plumbnote_common.design import Palette
+from plumbnote_common.qt import _qpalette  # shortcut: private, until apply_theme takes an accent
+from plumbnote_common.qt import build_stylesheet as _shared_stylesheet
+from plumbnote_common.qt import resolve_theme
 
-ThemeMode = Literal["dark", "light"]
+ThemeMode = Literal["dark", "light", "system"]
 
-_THEMES: Dict[str, Dict[str, str]] = {
-    "dark": {
-        "window": "#1e1f24",
-        "chrome": "#15161a",
-        "chrome_border": "#2c2f36",
-        "base": "#2a2c33",
-        "border": "#3d4149",
-        "text": "#e8eaed",
-        "muted": "#9aa1ab",
-        "disabled": "#6b7280",
-        "header_bg": "#23252b",
-        "header_fg": "#c5c9d0",
-        "accent": "#2d6cdf",
-        "accent_hover": "#3b7aef",
-        "hover": "#343741",
-    },
-    "light": {
-        "window": "#f5f6f8",
-        "chrome": "#ffffff",
-        "chrome_border": "#dde1e6",
-        "base": "#ffffff",
-        "border": "#c5cad3",
-        "text": "#1a1d21",
-        "muted": "#5b6470",
-        "disabled": "#9ca3af",
-        "header_bg": "#f0f2f5",
-        "header_fg": "#4b5563",
-        "accent": "#2563eb",
-        "accent_hover": "#1d4ed8",
-        "hover": "#eef1f5",
-    },
-}
+APP_ID = "plumbstudio"
+THEMES = design.THEMES
+# The lilac of the app tile (icons.app_icon). The light value is the same hue, deepened so that
+# accent text on white and white text on the accent both pass WCAG AA (tests check it).
+# The founder can change both here.
+ACCENT = {"dark": "#d5a8f4", "light": "#8e30cf"}
 
-_QSS = Template(
-    """
-QMainWindow, QWidget {
-    background-color: $window;
-    color: $text;
-    font-family: "Segoe UI", sans-serif;
-    font-size: 13px;
-}
-QLabel, QCheckBox {
-    background: transparent;
-}
-QFrame#sidebar, QFrame#sidebar QLabel {
-    background-color: $chrome;
-}
-QFrame#sidebar {
-    border-right: 1px solid $chrome_border;
-}
-QLabel#appTitle {
-    font-size: 18px;
-    font-weight: 700;
-}
-QLabel#mutedLabel {
-    color: $muted;
-}
-QListWidget#navList {
-    background: transparent;
-    border: none;
-    outline: 0;
-}
-QListWidget#navList::item {
-    padding: 10px 14px;
-    border-radius: 8px;
-    margin: 2px 8px;
-}
-QGroupBox {
-    border: 1px solid $border;
-    border-radius: 8px;
-    margin-top: 18px;
-    padding-top: 8px;
-    font-weight: 600;
-}
-QGroupBox::title {
-    subcontrol-origin: margin;
-    left: 10px;
-    padding: 0 4px;
-}
-QComboBox::drop-down, QDateTimeEdit::drop-down {
-    border: none;
-    width: 24px;
-}
-QScrollBar:vertical {
-    background: transparent;
-    width: 10px;
-}
-QScrollBar:horizontal {
-    background: transparent;
-    height: 10px;
-}
-QScrollBar::handle {
-    background: $border;
-    border-radius: 4px;
-    min-height: 24px;
-    min-width: 24px;
-}
-QScrollBar::add-line, QScrollBar::sub-line {
-    width: 0;
-    height: 0;
-}
-QScrollBar::add-page, QScrollBar::sub-page {
-    background: transparent;
-}
-QLineEdit, QTextEdit, QPlainTextEdit, QDateTimeEdit, QComboBox {
-    background-color: $base;
-    border: 1px solid $border;
-    border-radius: 6px;
-    padding: 6px 8px;
-    color: $text;
-    selection-background-color: $accent;
-}
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus {
-    border: 1px solid $accent;
-}
-QLineEdit:disabled, QTextEdit:disabled, QComboBox:disabled {
-    color: $disabled;
-}
-QComboBox QAbstractItemView, QMenu {
-    background-color: $base;
-    color: $text;
-    border: 1px solid $border;
-    selection-background-color: $accent;
-    selection-color: #ffffff;
-}
-QMenuBar::item:selected, QMenu::item:selected {
-    background-color: $accent;
-    color: #ffffff;
-}
-QPushButton {
-    background-color: $accent;
-    color: #ffffff;
-    border: 1px solid $accent;
-    border-radius: 6px;
-    padding: 7px 14px;
-    font-weight: 600;
-}
-QPushButton:hover {
-    background-color: $accent_hover;
-}
-QPushButton:focus {
-    border: 1px solid $text;
-}
-QPushButton#secondaryButton, QPushButton[secondary="true"] {
-    background-color: $base;
-    border: 1px solid $border;
-    color: $text;
-}
-QPushButton#secondaryButton:hover, QPushButton[secondary="true"]:hover {
-    background-color: $hover;
-}
-QPushButton#secondaryButton:focus, QPushButton[secondary="true"]:focus {
-    border: 1px solid $accent;
-}
-QPushButton:disabled, QPushButton#secondaryButton:disabled, QPushButton[secondary="true"]:disabled {
-    background-color: $header_bg;
-    border: 1px solid $border;
-    color: $disabled;
-}
-QTableWidget, QListWidget {
-    background-color: $base;
-    border: 1px solid $border;
-    border-radius: 6px;
-    gridline-color: $border;
-}
-QListWidget::item {
-    padding: 4px 6px;
-}
-QListWidget#draftList::item:selected, QListWidget#draftRevisionList::item:selected,
-QListWidget#navList::item:selected, QTableWidget::item:selected {
-    background-color: $accent;
-    color: #ffffff;
-}
-QHeaderView::section {
-    background-color: $header_bg;
-    color: $header_fg;
-    padding: 6px;
-    border: none;
-}
-QTabWidget::pane {
-    border: 1px solid $border;
-    border-radius: 6px;
-}
-QTabBar::tab {
-    background: transparent;
-    padding: 6px 14px;
-    color: $muted;
-}
-QTabBar::tab:selected {
-    color: $text;
-    border-bottom: 2px solid $accent;
-}
-QStatusBar {
-    background-color: $chrome;
-    border-top: 1px solid $chrome_border;
-}
-QCheckBox::indicator, QListWidget::indicator {
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    border: 1px solid $muted;
-    background: $base;
-}
-QCheckBox::indicator:checked, QListWidget::indicator:checked {
-    background: $accent;
-    border-color: $accent;
-}
-QCheckBox:focus {
-    color: $accent;
-}
-QToolTip {
-    background-color: $base;
-    color: $text;
-    border: 1px solid $border;
-}
-QLabel#statusPill {
-    border-radius: 10px;
-    padding: 2px 10px;
-    font-size: 11px;
-    font-weight: 700;
-}
+
+def normalize_theme(name: Optional[str]) -> str:
+    """A stored preference: "dark", "light" or "system"; anything else is "dark"."""
+    value = str(name or "").strip().lower()
+    return value if value in THEMES else "dark"
+
+
+def get_tokens(mode: Optional[str] = "dark") -> Palette:
+    """The palette for a theme preference ("system" follows the OS)."""
+    resolved = resolve_theme(normalize_theme(mode))
+    return design.palette(resolved, APP_ID, accent=ACCENT[resolved])
+
+
+_EXTRA = """
+QLabel, QCheckBox, QRadioButton {{ background: transparent; }}
+QListWidget#navList {{ background: transparent; border: none; outline: 0; }}
+QListWidget#navList::item {{
+    color: {text_secondary}; padding: 6px 10px; margin: 1px 0; border: none; border-radius: 6px;
+}}
+QListWidget#navList::item:hover {{ background-color: {bg_surface_hover}; color: {text_primary}; }}
+QListWidget#navList::item:selected {{ background-color: {accent_soft}; color: {text_primary}; }}
+QMenuBar {{ background-color: {bg_sidebar}; border-bottom: 1px solid {border_subtle}; }}
+QMenuBar::item {{ background: transparent; padding: 4px 10px; border-radius: 4px; }}
+QMenuBar::item:selected {{ background-color: {bg_surface_hover}; }}
+QStatusBar {{ background-color: {bg_sidebar}; border-top: 1px solid {border_subtle}; color: {text_muted}; }}
+QStatusBar::item {{ border: none; }}
+QGroupBox {{
+    background-color: {bg_surface}; border: 1px solid {border_subtle}; border-radius: 8px;
+    margin-top: 22px; padding: 12px 8px 8px 8px; font-weight: 600;
+}}
+QGroupBox::title {{ subcontrol-origin: margin; left: 2px; top: 2px; padding: 0 2px; color: {text_primary}; }}
+QTabWidget::pane {{ border: 1px solid {border_subtle}; border-radius: 8px; background-color: {bg_surface}; top: -1px; }}
+QTabBar::tab {{
+    background: transparent; color: {text_muted}; padding: 6px 12px; border: none;
+    border-bottom: 2px solid transparent;
+}}
+QTabBar::tab:hover {{ color: {text_primary}; }}
+QTabBar::tab:selected {{ color: {text_primary}; border-bottom: 2px solid {accent}; }}
+QDateTimeEdit, QSpinBox {{
+    background-color: {bg_input}; color: {text_primary};
+    border: 1px solid {border_default}; border-radius: 6px; padding: 5px 9px;
+}}
+QDateTimeEdit:focus {{ border-color: {accent}; }}
+QDateTimeEdit::drop-down {{ border: none; width: 22px; }}
+QCalendarWidget QWidget#qt_calendar_navigationbar {{ background-color: {bg_surface}; }}
+QCalendarWidget QToolButton {{ background: transparent; border: none; color: {text_primary}; font-weight: 600; }}
+QCalendarWidget QAbstractItemView {{
+    background-color: {bg_surface}; color: {text_primary}; border: none;
+    selection-background-color: {accent}; selection-color: {text_on_accent};
+}}
+QListWidget::indicator, QTableWidget::indicator {{
+    width: 14px; height: 14px; border-radius: 4px; border: 1px solid {border_strong}; background: {bg_input};
+}}
+QListWidget::indicator:checked, QTableWidget::indicator:checked {{ background: {accent}; border-color: {accent}; }}
+QSplitter::handle:hover {{ background-color: {border_default}; }}
+QDialog#guideDialog QListWidget {{ background-color: {bg_sidebar}; }}
 """
-)
-
-DARK_QSS = _QSS.substitute(_THEMES["dark"])
-LIGHT_QSS = _QSS.substitute(_THEMES["light"])
 
 
-def status_pill_colors(mode: ThemeMode) -> Dict[str, str]:
-    """Foreground/background colors for PASS/FAIL and workflow status pills."""
-    if mode == "dark":
-        return {
-            "pass_bg": "#1b4332",
-            "pass_fg": "#95d5b2",
-            "fail_bg": "#5c1a1a",
-            "fail_fg": "#ffb4b4",
-            "neutral_bg": "#2a2c33",
-            "neutral_fg": "#c5c9d0",
-            "accent_bg": "#1e3a5f",
-            "accent_fg": "#93c5fd",
-        }
+def build_stylesheet(mode: Optional[str] = "dark") -> str:
+    """The application QSS for a theme preference: the shared sheet plus PlumbStudio's widgets."""
+    t = get_tokens(mode)
+    return _shared_stylesheet(t) + _EXTRA.format(**t.__dict__)
+
+
+def status_pill_colors(mode: Optional[str]) -> Dict[str, str]:
+    """Soft status tints (PASS/FAIL, workflow states) for text formats and table cells."""
+    t = get_tokens(mode)
     return {
-        "pass_bg": "#d1fae5",
-        "pass_fg": "#065f46",
-        "fail_bg": "#fee2e2",
-        "fail_fg": "#991b1b",
-        "neutral_bg": "#e5e7eb",
-        "neutral_fg": "#374151",
-        "accent_bg": "#dbeafe",
-        "accent_fg": "#1e40af",
+        "pass_bg": t.success_soft, "pass_fg": t.success,
+        "fail_bg": t.danger_soft, "fail_fg": t.danger,
+        "neutral_bg": t.neutral_soft, "neutral_fg": t.neutral,
+        "accent_bg": t.info_soft, "accent_fg": t.accent,
     }
 
 
-def _palette(mode: ThemeMode) -> QPalette:
-    """Palette matching the QSS, so unstyled sub-controls follow the theme."""
-    theme = _THEMES[mode]
-    palette = QPalette()
-    for role, key in (
-        (QPalette.Window, "window"),
-        (QPalette.WindowText, "text"),
-        (QPalette.Base, "base"),
-        (QPalette.AlternateBase, "window"),
-        (QPalette.Text, "text"),
-        (QPalette.Button, "base"),
-        (QPalette.ButtonText, "text"),
-        (QPalette.ToolTipBase, "base"),
-        (QPalette.ToolTipText, "text"),
-        (QPalette.PlaceholderText, "disabled"),
-        (QPalette.Highlight, "accent"),
-    ):
-        palette.setColor(role, QColor(theme[key]))
-    palette.setColor(QPalette.HighlightedText, QColor("#ffffff"))
-    for role in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
-        palette.setColor(QPalette.Disabled, role, QColor(theme["disabled"]))
-    return palette
+def set_badge(label: QWidget, tone: str) -> None:
+    """Show ``label`` as a shared status badge: success, warning, danger, info or neutral."""
+    label.setProperty("badge", True)
+    label.setProperty("badgeTone", tone)
+    label.style().unpolish(label)
+    label.style().polish(label)
 
 
-def apply_theme(app, mode: ThemeMode) -> None:
-    """Apply the Fusion style, palette, and QSS theme to the QApplication."""
+def apply_theme(app, mode: Optional[str]) -> str:
+    """Style the whole application; returns the resolved theme ("dark" or "light").
+
+    Call it before the window exists when you can: restyling a built window costs ~100 ms.
+    """
     # Replacing the style repolishes every widget, so only do it once.
     if not app.property("plumbstudioStyled"):
         app.setStyle("Fusion")
         app.setProperty("plumbstudioStyled", True)
-    app.setPalette(_palette(mode))
-    app.setStyleSheet(DARK_QSS if mode == "dark" else LIGHT_QSS)
+    t = get_tokens(mode)
+    app.setPalette(_qpalette(t))
+    app.setStyleSheet(build_stylesheet(mode))
+    return t.name

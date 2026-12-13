@@ -45,11 +45,12 @@ from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
 from plumbstudio.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from plumbstudio.ui.draft_composer import DraftComposerWidget
 from plumbstudio.ui.guide_dialog import GuideDialog
+from plumbnote_common.design import SIDEBAR_WIDTH
 from plumbstudio.ui.icons import app_icon, nav_icon
 from plumbstudio.ui.schedule_board import ScheduleBoardWidget
 from plumbstudio.ui.search_bar import GlobalSearchBar
 from plumbstudio.ui.settings_view import SettingsWidget
-from plumbstudio.ui.theme import apply_theme, status_pill_colors
+from plumbstudio.ui.theme import apply_theme, get_tokens
 
 NAV_PAGES = (
     ("Brief & Brand", "brief"),
@@ -133,35 +134,38 @@ class PlumbStudioMainWindow(QMainWindow):
         self.nav_list.setAccessibleDescription(
             "Switch between Brief & Brand, Drafts & Review, Schedule, and Settings."
         )
-        self.nav_list.setIconSize(QSize(20, 20))
+        self.nav_list.setIconSize(QSize(16, 16))
         for label, _icon in NAV_PAGES:
             item = QListWidgetItem(label)
             item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             self.nav_list.addItem(item)
         self.nav_list.setCurrentRow(0)
-        self._apply_nav_icons()
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(230)
+        sidebar.setFixedWidth(SIDEBAR_WIDTH)
         side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(12, 12, 12, 12)
         logo = QLabel()
-        logo.setPixmap(app_icon().pixmap(28, 28))
+        logo.setPixmap(app_icon().pixmap(24, 24))
         title = QLabel("PlumbStudio")
-        title.setObjectName("appTitle")
+        title.setObjectName("brandTitle")
         title_row = QHBoxLayout()
-        title_row.setContentsMargins(10, 10, 10, 10)
+        title_row.setContentsMargins(4, 0, 4, 12)
+        title_row.setSpacing(8)
         title_row.addWidget(logo)
         title_row.addWidget(title)
         title_row.addStretch()
         side_layout.addLayout(title_row)
         side_layout.addWidget(self.nav_list, stretch=1)
-        theme_button = QPushButton("Toggle dark / light")
-        theme_button.setObjectName("secondaryButton")
+        theme_button = self.theme_button = QPushButton("Toggle dark / light")
+        theme_button.setProperty("variant", "ghost")
+        theme_button.setProperty("size", "sm")
         theme_button.setAccessibleName("Toggle dark and light color theme")
         theme_button.setToolTip("Switch between dark and light themes (Ctrl+T)")
         theme_button.clicked.connect(lambda _checked=False: self._toggle_theme())
         side_layout.addWidget(theme_button)
+        self._apply_nav_icons()
 
         self.search_bar = GlobalSearchBar(self._search_sources)
         self.search_bar.hit_activated.connect(self._on_search_hit)
@@ -181,7 +185,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self.setCentralWidget(body)
 
         self.status_label = QLabel()
-        self.status_label.setObjectName("statusPill")
+        self.status_label.setProperty("role", "muted")
         status = QStatusBar()
         status.addPermanentWidget(self.status_label)
         self.setStatusBar(status)
@@ -389,7 +393,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self._theme_mode = mode
         instance = QApplication.instance()
         if instance is not None:
-            apply_theme(instance, mode)  # type: ignore[arg-type]
+            apply_theme(instance, mode)
         self._apply_nav_icons()
         self.draft_view.set_theme_mode(mode)
         self.schedule_view.set_theme_mode(mode)
@@ -402,15 +406,28 @@ class PlumbStudioMainWindow(QMainWindow):
         self._update_status()
 
     def _apply_nav_icons(self) -> None:
-        color = "#c5c9d0" if self._theme_mode == "dark" else "#374151"
+        tokens = get_tokens(self._theme_mode)
         for row, (_label, name) in enumerate(NAV_PAGES):
-            self.nav_list.item(row).setIcon(nav_icon(name, color))
+            self.nav_list.item(row).setIcon(nav_icon(name, tokens.text_muted, tokens.text_primary))
+        self.theme_button.setIcon(nav_icon("sun" if tokens.name == "dark" else "moon", tokens.text_muted))
 
     def _toggle_theme(self) -> None:
+        # From "system" too: switch to the opposite of what is on screen now.
         self.apply_theme_mode(
-            "light" if self._theme_mode == "dark" else "dark",
+            "light" if get_tokens(self._theme_mode).name == "dark" else "dark",
             persist_shared=True,
         )
+
+    def follow_system_theme(self) -> None:
+        """The OS switched between dark and light: restyle if the preference is "system"."""
+        if self._theme_mode == "system":
+            self.apply_theme_mode("system")
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().resizeEvent(event)
+        page_width = event.size().width() - SIDEBAR_WIDTH - 32  # page margins and a scroll bar
+        for view in (self.brief_view, self.draft_view, self.schedule_view):
+            view.set_compact(page_width < view.COMPACT_BELOW)
 
     def _qsettings(self) -> QSettings:
         if self._ui_state_path is not None:
@@ -783,7 +800,6 @@ class PlumbStudioMainWindow(QMainWindow):
         self._update_status()
 
     def _update_status(self) -> None:
-        colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
         drafts = len(self._queue.list_drafts())
         scheduled = len(self._scheduler.list_schedules(status="scheduled"))
         delivered = len(self._scheduler.list_schedules(status="delivered"))
@@ -792,9 +808,6 @@ class PlumbStudioMainWindow(QMainWindow):
             f"{drafts} drafts · {scheduled} scheduled · {delivered} marked posted"
         )
         self.status_label.setToolTip(str(self._workspace_path.resolve()))
-        self.status_label.setStyleSheet(
-            f"background: {colors['accent_bg']}; color: {colors['accent_fg']};"
-        )
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         if self.draft_view.confirm_discard():

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from plumbstudio.ab_variants import compare_ab_variants
 from plumbstudio.models import Brief
+from plumbstudio.ui.theme import set_badge
 
 
 class ABVariantComparatorWidget(QWidget):
@@ -51,13 +52,12 @@ class ABVariantComparatorWidget(QWidget):
         self.score_b_label.setWordWrap(True)
 
         self.winner_label = QLabel("Tie (0 vs 0)")
-        self.winner_label.setObjectName("statusPill")
+        set_badge(self.winner_label, "neutral")
         self.winner_label.setAccessibleName("A/B variant comparison winner")
 
-        self.compare_btn = QPushButton("Compare && Score")
-        self.compare_btn.setProperty("secondary", True)
+        self.compare_btn = QPushButton("Compare && score")
         self.compare_btn.setObjectName("abCompareBtn")
-        self.promote_winner_btn = QPushButton("Promote Winner to Editor")
+        self.promote_winner_btn = QPushButton("Promote winner to editor")
         self.promote_winner_btn.setObjectName("abPromoteWinnerBtn")
 
         col_a = QVBoxLayout()

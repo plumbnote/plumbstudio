@@ -124,7 +124,7 @@ PlumbStudio **schedules** and **exports**; it does not **publish**. There is no 
 | ![A/B variants](assets/screenshots/03-ab-variants.png) | **A/B variants & link hygiene**<br>Score two versions on readability, CTA, product mention and length, then promote the winner. One click upgrades `http://` links, adds missing UTM tags and trims to the channel limit. |
 | ![Schedule and checklist](assets/screenshots/04-schedule-and-checklist.png) | **Schedule** (`Ctrl+3`)<br>Plan when each approved revision goes out, run a pre-publish checklist, reschedule, mark items as posted once you have published them, and export to `.ics`, CSV or JSON. |
 
-Also included: global search (`Ctrl+F`), a command palette (`Ctrl+K`), campaign export to Markdown or HTML, workspace backup and restore as a checksummed `.zip` (`Ctrl+Shift+B` / `Ctrl+Shift+R`), dark and light themes (`Ctrl+T`), and live sync of AI providers and theme with [PlumbCenter](https://github.com/plumbnote/plumbcenter).
+Also included: global search (`Ctrl+F`), a command palette (`Ctrl+K`), campaign export to Markdown or HTML, workspace backup and restore as a checksummed `.zip` (`Ctrl+Shift+B` / `Ctrl+Shift+R`), dark, light and system themes (`Ctrl+T` toggles) in the shared Plumbnote design, see the [UI audit](docs/UI_AUDIT.md), and live sync of AI providers and theme with [PlumbCenter](https://github.com/plumbnote/plumbcenter).
 
 ## More install options
 
