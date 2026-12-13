@@ -47,9 +47,8 @@ _TYPE_ALIASES = {
 }
 
 # Defaults used when PlumbCenter's providers.json does not set base_url/model.
-# Kilo is called as an OpenAI-compatible API ({base}/chat/completions). This
-# base and path have not been checked against the live service, and PlumbCenter's
-# catalog uses https://api.kilo.ai/api/gateway; a base_url in providers.json wins.
+# Kilo is called as an OpenAI-compatible API ({base}/chat/completions) on the same
+# gateway as PlumbCenter's catalog; a base_url in providers.json wins.
 _CATALOG: Dict[str, Dict[str, Any]] = {
     "openai": {
         "name": "OpenAI",
@@ -102,7 +101,7 @@ _CATALOG: Dict[str, Dict[str, Any]] = {
     },
     "kilo": {
         "name": "Kilo",
-        "base_url": "https://api.kilo.ai/api/openrouter",
+        "base_url": "https://api.kilo.ai/api/gateway",
         "default_model": "auto",
         "key_env": "KILO_API_KEY",
         "needs_key": True,

@@ -1,5 +1,7 @@
 """`plumbstudio mcp`, `mcp setup` and `skill`: a real stdio round-trip, client setup, the packaged skill."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -7,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from plumbstudio import mcp
 
@@ -213,6 +216,32 @@ class TestSetup(unittest.TestCase):
         target.write_text("old", encoding="utf-8")
         self.assertEqual(self.run_cli("skill", "install").returncode, 0)
         self.assertEqual(target.with_name("SKILL.md.bak").read_text(encoding="utf-8"), "old")
+
+
+class TestStandaloneExe(unittest.TestCase):
+    """The PyInstaller exe starts at plumbstudio.ui.app; `PlumbStudio.exe mcp` and `skill path` must work there."""
+
+    def test_frozen_entry_runs_the_exe_itself(self):
+        with mock.patch.object(sys, "frozen", True, create=True):
+            self.assertEqual(mcp.server_entry(), {"command": sys.executable, "args": ["mcp"]})
+            self.assertTrue(mcp._printed("codex").endswith(" mcp"))
+            self.assertNotIn("-m plumbstudio", mcp._printed("codex"))
+
+    def test_gui_entry_hands_mcp_and_skill_to_the_cli(self):
+        try:
+            from plumbstudio.ui import app
+        except ImportError:
+            self.skipTest("PySide6 not installed")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(app.main(["skill", "path"]), 0)
+        self.assertEqual(Path(out.getvalue().strip()), mcp.skill_source())
+        stdin = io.TextIOWrapper(io.BytesIO((_rpc(1, "ping") + "\n").encode()))
+        stdout = io.TextIOWrapper(io.BytesIO())
+        with mock.patch("sys.stdin", stdin), contextlib.redirect_stdout(stdout):
+            self.assertEqual(app.main(["mcp"]), 0)
+        stdout.flush()
+        self.assertEqual(json.loads(stdout.buffer.getvalue())["result"], {})
 
 
 class TestSkillFile(unittest.TestCase):

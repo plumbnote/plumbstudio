@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Optional, Sequence
@@ -49,6 +50,14 @@ def configure_high_dpi() -> None:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Launch the desktop app. ``argv`` excludes the program name."""
+    argv = list(argv) if argv is not None else sys.argv[1:]
+    if argv[:1] in (["mcp"], ["skill"]):
+        # The standalone exe has only this entry point: `PlumbStudio.exe mcp` / `skill path` go to the CLI.
+        if sys.stderr is None:  # windowed exe without a stderr pipe: keep logs off stdout (JSON-RPC only)
+            sys.stderr = open(os.devnull, "w")
+        from plumbstudio.cli import main as cli_main
+
+        return cli_main(argv)
     parser = argparse.ArgumentParser(prog="plumbstudio-gui")
     parser.add_argument(
         "--version", action="version", version=f"PlumbStudio {__version__}"
@@ -67,9 +76,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         action="store_true",
         help="Initialize main window, process Qt events, and exit cleanly (for packaging verification)",
     )
-    args, qt_args = parser.parse_known_args(
-        list(argv) if argv is not None else sys.argv[1:]
-    )
+    args, qt_args = parser.parse_known_args(argv)
 
     configure_high_dpi()
     app = QApplication.instance() or QApplication(["plumbstudio", *qt_args])

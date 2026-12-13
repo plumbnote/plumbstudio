@@ -425,7 +425,10 @@ class TestProviders(unittest.TestCase):
             {"kilo": {"enabled": True, "type": "kilo", "secret": "keyring"}}
         )
 
-        def fake_urlopen(_request, _timeout):
+        urls = []
+
+        def fake_urlopen(request, _timeout):
+            urls.append(request.full_url)
             raise urllib.error.URLError("offline")
 
         fake = _FakeKeyring(SENTINEL)
@@ -436,6 +439,8 @@ class TestProviders(unittest.TestCase):
                 )
         expected_body, expected_subject = _generate_channel_copy(self.brief, "Email")
         self.assertEqual((body, subject), (expected_body, expected_subject))
+        # Same gateway as PlumbCenter's catalog.
+        self.assertEqual(urls, ["https://api.kilo.ai/api/gateway/chat/completions"])
 
 
 if __name__ == "__main__":
