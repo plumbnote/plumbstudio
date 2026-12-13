@@ -1,5 +1,7 @@
 # PlumbStudio
 
+<!-- mcp-name: io.github.plumbnote/plumbstudio -->
+
 **Turn one product brief into reviewed Email, Social, LinkedIn and Blog copy, then approve, schedule and export it, with every draft kept on your own machine.**
 
 [![Version 1.2.0](https://img.shields.io/badge/version-1.2.0-6366F1?style=flat-square)](CHANGELOG.md)

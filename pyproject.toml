@@ -55,7 +55,7 @@ where = ["."]
 include = ["plumbstudio*"]
 
 [tool.setuptools.package-data]
-plumbstudio = ["demo_brief.json", "skill/SKILL.md"]
+plumbstudio = ["demo_brief.json", "skill/SKILL.md", "reference/*"]
 
 [tool.setuptools.package-dir]
 "" = "."

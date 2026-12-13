@@ -113,6 +113,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except Exception as exc:  # a bad brief file is not a bad workspace
             QMessageBox.warning(window, "Import brief", f"Could not import brief {args.import_brief}:\n{exc}")
     window.show()
+    if not args.smoke_test:
+        window.start_update_check()  # background thread; off via Help menu or PLUMBSTUDIO_NO_UPDATE_CHECK=1
     if args.smoke_test:
         app.processEvents()
         window.close()

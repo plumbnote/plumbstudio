@@ -7,7 +7,7 @@ import traceback
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, demo, mcp
+from . import __version__, demo, guide, mcp, report, updater
 from ._io import RefusedError, StaleFileError
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
@@ -34,6 +34,8 @@ def create_parser() -> argparse.ArgumentParser:
             "  plumbstudio approve <draft_id> --reviewer Ada\n"
             "  plumbstudio schedule <draft_id> --at 2027-06-01T10:00:00Z\n"
             "  plumbstudio export campaign.md\n"
+            "  plumbstudio report --format html --out report.html # checks and status of every draft\n"
+            "  plumbstudio guide                                  # step-by-step tours of each screen\n"
             "  plumbstudio ai-status                              # is AI set up? what is missing?\n"
             "  plumbstudio mcp setup                              # use it from Claude, Cursor, VS Code, CLIs\n"
             "\n"
@@ -130,6 +132,38 @@ def create_parser() -> argparse.ArgumentParser:
     export_parser = subparsers.add_parser("export", help="Export the campaign or its schedule to a file")
     export_parser.add_argument("path", help="Output file: .md, .html, .ics, .csv or .json")
 
+    # report command
+    report_parser = subparsers.add_parser(
+        "report",
+        help="Report every draft's status and checks as Markdown, JSON, HTML or JUnit XML",
+        description=(
+            "Report the workspace: each draft's status and the checks on its latest revision, and "
+            "every schedule. Without --out it prints to stdout. Exit 0 when every check passes, "
+            "1 when a check failed (for CI). Writes nothing else."
+        ),
+    )
+    report_parser.add_argument("--format", choices=report.FORMATS + ("all",), default="markdown",
+                               help="Report format (default: markdown); 'all' writes every format into --out")
+    report_parser.add_argument("--out", help="Output file (a folder for --format all)")
+
+    # guide command
+    guide_parser = subparsers.add_parser(
+        "guide", help="Step-by-step tours of PlumbStudio's screens (the same as ? in the app)"
+    )
+    guide_parser.add_argument("tour", nargs="?", choices=[t.key for t in guide.TOURS],
+                              help="Show one tour (default: all)")
+
+    # update-check command
+    subparsers.add_parser(
+        "update-check",
+        help="Ask GitHub whether a newer release is out (one read-only request)",
+        description=(
+            "One https request to api.github.com for the latest plumbnote/plumbstudio release; "
+            "nothing about you or your workspace is sent. Exit 0 up to date, 1 an update is "
+            "available, 3 GitHub could not be reached."
+        ),
+    )
+
     # ai-status command
     ai_parser = subparsers.add_parser(
         "ai-status",
@@ -214,6 +248,12 @@ def main(args: Optional[List[str]] = None) -> int:
                 return mcp.setup(parsed.client, parsed.print_only)
             mcp.serve(sys.stdin.buffer, sys.stdout.buffer)
             return EXIT_OK
+        if parsed.command == "guide":
+            tour = guide.find(parsed.tour) if parsed.tour else None
+            print(guide.render((tour,) if tour else guide.TOURS), end="")
+            return EXIT_OK
+        if parsed.command == "update-check":
+            return cmd_update_check()
         if parsed.command == "skill":
             print(mcp.skill_install() if parsed.skill_command == "install" else mcp.skill_source())
             return EXIT_OK
@@ -273,6 +313,8 @@ def _dispatch(parsed: argparse.Namespace) -> int:
         return cmd_deliver(parsed, queue, scheduler)
     if parsed.command == "schedule":
         return cmd_schedule(parsed, queue, scheduler)
+    if parsed.command == "report":
+        return cmd_report(parsed, queue, scheduler)
     return cmd_export(parsed, queue, scheduler)
 
 
@@ -510,3 +552,28 @@ def cmd_export(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: Loc
     writer()  # every writer also refuses PlumbStudio data files by name and content
     print(f"Exported {target}")
     return 0
+
+
+def cmd_report(parsed: argparse.Namespace, queue: EditorialQueue, scheduler: LocalSchedulingAdapter) -> int:
+    data = report.build(queue.list_drafts(), scheduler.list_schedules(), str(queue.workspace_path))
+    if parsed.out:
+        out = Path(parsed.out)
+        if out.resolve() in (queue.workspace_path.resolve(), scheduler.workspace_path.resolve()):
+            raise ValueError("Refusing to write the report over the live workspace file; choose another name.")
+        for path in report.write(data, parsed.format, out):
+            print(f"Wrote {path}")
+    elif parsed.format == "all":
+        raise ValueError("--format all needs --out <folder>")
+    else:
+        print(report.RENDERERS[parsed.format](data), end="")
+    return EXIT_OK if data["passed"] else EXIT_FOUND
+
+
+def cmd_update_check() -> int:
+    try:
+        info = updater.check()
+    except updater.UpdateCheckError as exc:
+        print(f"plumbstudio: error: update check failed: {exc}", file=sys.stderr)
+        return EXIT_RUNTIME
+    print(info.message)
+    return EXIT_FOUND if info.update_available else EXIT_OK

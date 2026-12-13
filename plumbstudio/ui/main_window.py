@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QByteArray, QSettings, QSize, Qt
+from PySide6.QtCore import QByteArray, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QApplication,
@@ -26,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbstudio import __version__
+from plumbstudio import __version__, updater
 from plumbstudio.backup import (
     export_workspace_backup,
     restore_workspace_backup,
@@ -43,6 +44,7 @@ from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
 from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
 from plumbstudio.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from plumbstudio.ui.draft_composer import DraftComposerWidget
+from plumbstudio.ui.guide_dialog import GuideDialog
 from plumbstudio.ui.icons import app_icon, nav_icon
 from plumbstudio.ui.schedule_board import ScheduleBoardWidget
 from plumbstudio.ui.search_bar import GlobalSearchBar
@@ -68,6 +70,8 @@ def _check_workspace_file(path: Path) -> None:
 
 class PlumbStudioMainWindow(QMainWindow):
     """Shell with navigation, workspace selection, and themed views."""
+
+    update_checked = Signal(str)  # emitted from the update-check thread; Qt queues it to the GUI thread
 
     def __init__(
         self,
@@ -265,6 +269,60 @@ class PlumbStudioMainWindow(QMainWindow):
         theme_action.setShortcut(QKeySequence("Ctrl+T"))
         theme_action.triggered.connect(lambda _checked=False: self._toggle_theme())
         view_menu.addAction(theme_action)
+
+        help_menu = self.menuBar().addMenu("&Help")
+        guide_action = QAction("Guide and tours", self)
+        guide_action.setObjectName("guideAction")
+        guide_action.setShortcuts([QKeySequence("?"), QKeySequence(Qt.Key_F1)])
+        guide_action.triggered.connect(lambda _checked=False: self.open_guide())
+        help_menu.addAction(guide_action)
+        help_menu.addSeparator()
+        self.update_check_action = QAction("Check for updates on startup", self)
+        self.update_check_action.setObjectName("updateCheckAction")
+        self.update_check_action.setCheckable(True)
+        self.update_check_action.setChecked(self.update_check_enabled())
+        self.update_check_action.toggled.connect(self.set_update_check_enabled)
+        help_menu.addAction(self.update_check_action)
+        check_now = QAction("Check for updates now", self)
+        check_now.triggered.connect(lambda _checked=False: self.start_update_check(manual=True))
+        help_menu.addAction(check_now)
+        self.update_checked.connect(self._show_message)
+
+    def open_guide(self) -> GuideDialog:
+        """The ? key: guided tours that switch this window to the screen each step describes."""
+        if getattr(self, "_guide", None) is None:
+            self._guide = GuideDialog(self.nav_list.setCurrentRow, self)
+        self._guide.show()
+        self._guide.raise_()
+        self._guide.activateWindow()
+        return self._guide
+
+    def update_check_enabled(self) -> bool:
+        if updater.disabled_by_env():
+            return False
+        return str(self._qsettings().value("updates/check_on_startup", "true")).lower() == "true"
+
+    def set_update_check_enabled(self, enabled: bool) -> None:
+        self._qsettings().setValue("updates/check_on_startup", "true" if enabled else "false")
+
+    def start_update_check(self, manual: bool = False, check=updater.check) -> Optional[threading.Thread]:
+        """Ask GitHub for the latest release on a background thread; never blocks the window."""
+        if not manual and not self.update_check_enabled():
+            return None
+
+        def run() -> None:
+            try:
+                info = check()
+            except updater.UpdateCheckError as exc:
+                if manual:
+                    self.update_checked.emit(f"Update check failed: {exc}")
+                return
+            if manual or info.update_available:
+                self.update_checked.emit(info.message)
+
+        thread = threading.Thread(target=run, name="plumbstudio-update-check", daemon=True)
+        thread.start()
+        return thread
 
     @property
     def queue(self) -> EditorialQueue:

@@ -19,6 +19,8 @@ the user's machine.
   review queue. Built-in templates only, never an AI provider. Ask the user which folder to use.
 - `list_queue` (workspace, optional status/channel): drafts with their id, channel, status and text.
 - `show_draft` (workspace, draft_id): every revision, its check results and the review notes.
+- `get_reference` (topic): the brief and brand JSON Schemas, an example brief, what each check does and
+  the step-by-step guide. The same text is in the `plumbstudio://` resources.
 
 ## The same from the command line
 
@@ -27,6 +29,7 @@ plumbstudio demo                                   # a sample campaign, offline,
 plumbstudio --workspace ws/workspace.json generate brief.json --channels Email Social
 plumbstudio --workspace ws/workspace.json queue --status awaiting_review
 plumbstudio --workspace ws/workspace.json inspect <draft_id>
+plumbstudio --workspace ws/workspace.json report --format markdown   # exit 1 if a check failed
 ```
 
 A brief is JSON with `product`, `benefit`, `cta`, `audience` (required) and optional `product_facts`
