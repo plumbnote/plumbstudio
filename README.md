@@ -2,15 +2,19 @@
 
 <!-- mcp-name: io.github.plumbnote/plumbstudio -->
 
+![PlumbStudio](assets/logo.png)
+
+![PlumbStudio drafts and review screen](docs/design/after/drafts-dark-1280x800.png)
+
 **Turn one product brief into reviewed Email, Social, LinkedIn and Blog copy, then approve, schedule and export it, with every draft kept on your own machine.**
 
-[![Version 1.2.0](https://img.shields.io/badge/version-1.2.0-6366F1?style=flat-square)](CHANGELOG.md)
+**[Docs website](https://plumbnote.github.io/plumbstudio/)** · [Quickstart](docs/QUICKSTART.md) · [Connect your agent](docs/CONNECT_YOUR_AGENT.md) · [Claude Code plugin](#claude-code-plugin) · [GitHub Action](#github-action) · [Examples](examples/) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Blog](docs/blog/)
+
+[![Version 1.3.0](https://img.shields.io/badge/version-1.3.0-6366F1?style=flat-square)](CHANGELOG.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-22C55E?style=flat-square)](LICENSE)
 ![Windows · macOS · Linux](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-D5A8F4?style=flat-square)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square)
 [![CI](https://github.com/plumbnote/plumbstudio/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbstudio/actions/workflows/ci.yml)
-
-**[Docs website](https://plumbnote.github.io/plumbstudio/)** · [Quickstart](docs/QUICKSTART.md) · [Connect your agent](docs/CONNECT_YOUR_AGENT.md) · [Claude Code plugin](#claude-code-plugin) · [GitHub Action](#github-action) · [Examples](examples/) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Blog](docs/blog/)
 
 ## Install
 
@@ -32,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.
 pipx install "plumbstudio[gui] @ git+https://github.com/plumbnote/plumbstudio"
 ```
 
-The two one-line installers install the release **v1.2.0** and refuse a download whose SHA-256 does not match the release's `SHA256SUMS.txt`. The `pipx` line builds the latest code on `main` instead (no release checksum). See [more install options](#more-install-options).
+The two one-line installers install the release **v1.3.0** and refuse a download whose SHA-256 does not match the release's `SHA256SUMS.txt`. The `pipx` line builds the latest code on `main` instead (no release checksum). See [more install options](#more-install-options).
 
 ## First run
 
@@ -89,7 +93,7 @@ Tools:
 - `show_draft`: one draft's revisions, check results and review notes.
 - `get_reference`: the brief and brand JSON Schemas, an example brief, what each check does, and the step-by-step guide.
 
-The server also offers the same reference as resources (`plumbstudio://docs/guide`, `docs/checks`, `docs/workflow`, `schema/brief`, `schema/brand`, `examples/brief`), three prompts (`draft_campaign`, `review_copy`, `write_brief`) and `instructions` in its `initialize` reply. It is listed on the MCP Registry as `io.github.plumbnote/plumbstudio` from the next release ([server.json](server.json)).
+The server also offers the same reference as resources (`plumbstudio://docs/guide`, `docs/checks`, `docs/workflow`, `schema/brief`, `schema/brand`, `examples/brief`), three prompts (`draft_campaign`, `review_copy`, `write_brief`) and `instructions` in its `initialize` reply. Each release from 1.3.0 is published to the MCP Registry as `io.github.plumbnote/plumbstudio` ([server.json](server.json)).
 
 There is no tool to approve, schedule, mark posted or export: a person does that in PlumbStudio. ChatGPT and Grok only connect to MCP servers on the internet, which PlumbStudio does not offer, and there is no official Grok terminal agent to set up.
 
@@ -101,8 +105,6 @@ There is no tool to approve, schedule, mark posted or export: a person does that
 - Take the guided tours: press `?` in the app (Help > Guide and tours), or run `plumbstudio guide`.
 - Try the [examples](examples/): one brief to four channels, an invented claim caught, brand rules, an MCP client.
 - Optional AI: `plumbstudio ai-status` says whether a provider is set up and what is missing. See [AI providers](#ai-providers).
-
-![PlumbStudio drafts and review screen](assets/screenshots/02-drafts-and-review.png)
 
 ## Why PlumbStudio
 
@@ -119,12 +121,13 @@ PlumbStudio **schedules** and **exports**; it does not **publish**. There is no 
 
 | | |
 |---|---|
-| ![Brief and brand](assets/screenshots/01-brief-and-brand.png) | **Brief & brand** (`Ctrl+1`)<br>Write the product brief once: audience, benefit, call to action, product facts. Set brand voice, banned terms and per-channel length limits, save them as reusable presets, or start from a template or a sample workspace. |
-| ![Drafts and review](assets/screenshots/02-drafts-and-review.png) | **Drafts & review** (`Ctrl+2`)<br>Generate Email, Social, LinkedIn and Blog drafts, edit them side by side, see revision diffs, readability and a live compliance checklist. Approve, request changes, or act on many drafts at once. Everything is undoable (`Ctrl+Z`). |
+| ![Brief and brand](docs/design/after/brief-dark-1280x800.png) | **Brief & brand** (`Ctrl+1`)<br>Write the product brief once: audience, benefit, call to action, product facts. Set brand voice, banned terms and per-channel length limits, save them as reusable presets, or start from a template or a sample workspace. |
+| ![Drafts and review](docs/design/after/drafts-dark-1280x800.png) | **Drafts & review** (`Ctrl+2`)<br>Generate Email, Social, LinkedIn and Blog drafts, edit them side by side, see revision diffs, readability and a live compliance checklist. Approve, request changes, or act on many drafts at once. Everything is undoable (`Ctrl+Z`). |
 | ![A/B variants](assets/screenshots/03-ab-variants.png) | **A/B variants & link hygiene**<br>Score two versions on readability, CTA, product mention and length, then promote the winner. One click upgrades `http://` links, adds missing UTM tags and trims to the channel limit. |
-| ![Schedule and checklist](assets/screenshots/04-schedule-and-checklist.png) | **Schedule** (`Ctrl+3`)<br>Plan when each approved revision goes out, run a pre-publish checklist, reschedule, mark items as posted once you have published them, and export to `.ics`, CSV or JSON. |
+| ![Schedule](docs/design/after/schedule-dark-1280x800.png) | **Schedule** (`Ctrl+3`)<br>Plan when each approved revision goes out, run a pre-publish checklist, reschedule, mark items as posted once you have published them, and export to `.ics`, CSV or JSON. |
+| ![Settings](docs/design/after/settings-dark-1280x800.png) | **Settings** (`Ctrl+4`)<br>See the AI providers PlumbCenter set up in `~/.plumbnote/providers.json`, pick a preferred provider, choose whether AI generation is on by default, and pick the Dark, Light or System theme. |
 
-Also included: global search (`Ctrl+F`), a command palette (`Ctrl+K`), campaign export to Markdown or HTML, workspace backup and restore as a checksummed `.zip` (`Ctrl+Shift+B` / `Ctrl+Shift+R`), dark, light and system themes (`Ctrl+T` toggles) in the shared Plumbnote design, see the [UI audit](docs/UI_AUDIT.md), and live sync of AI providers and theme with [PlumbCenter](https://github.com/plumbnote/plumbcenter).
+Also included: global search (`Ctrl+F`), a command palette (`Ctrl+K`), campaign export to Markdown or HTML, workspace backup and restore as a checksummed `.zip` (`Ctrl+Shift+B` / `Ctrl+Shift+R`), guided tours (`?` or `F1`), an update check you can turn off (Help menu), dark, light and system themes (`Ctrl+T` toggles dark and light) in the shared Plumbnote design (see the [UI audit](docs/UI_AUDIT.md)), and live sync of AI providers and theme with [PlumbCenter](https://github.com/plumbnote/plumbcenter).
 
 ## More install options
 
@@ -140,7 +143,7 @@ $env:PLUMBSTUDIO_UNINSTALL = "1"; irm https://raw.githubusercontent.com/plumbnot
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | sh -s -- --uninstall
 
 # a specific version
-curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | PLUMBSTUDIO_VERSION=1.2.0 sh
+curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | PLUMBSTUDIO_VERSION=1.3.0 sh
 ```
 
 Uninstalling leaves your workspaces and `~/.plumbnote` settings in place.
@@ -218,10 +221,9 @@ permissions:
   pull-requests: write          # for the comment
 steps:
   - uses: actions/checkout@v4
-  - uses: plumbnote/plumbstudio@main   # pin a release tag or commit once one includes action.yml
+  - uses: plumbnote/plumbstudio@v1.3.0   # or a commit SHA; the Action is new in 1.3.0
     with:
       brief: briefs/launch.json
-      package: "plumbstudio @ git+https://github.com/plumbnote/plumbstudio"   # until the next release (1.2.0 has no `report`)
 ```
 
 Every input and output: [docs/REPORTS_AND_CI.md](docs/REPORTS_AND_CI.md). This repository runs it on every pull request: [.github/workflows/action.yml](.github/workflows/action.yml).
@@ -240,7 +242,7 @@ PlumbStudio needs no configuration to run. These environment variables are optio
 | --- | --- |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ZAI_API_KEY`, `KILO_API_KEY`, `OLLAMA_API_KEY` | API key for that AI provider, used when the key isn't in the OS keyring |
 | `PLUMBSTUDIO_NO_UPDATE_CHECK` | Set to `1` to turn off the desktop app's check for a newer release (also under Help) |
-| `PLUMBNOTE_HOME` | Folder holding `providers.json` and the shared `settings.json` (default `~/.plumbnote`; honoured for `settings.json` from the next release) |
+| `PLUMBNOTE_HOME` | Folder holding `providers.json` and the shared `settings.json` (default `~/.plumbnote`) |
 | `PLUMBSTUDIO_VERSION`, `PLUMBSTUDIO_HOME`, `PLUMBSTUDIO_BIN_DIR`, `PLUMBSTUDIO_PYTHON`, `PLUMBSTUDIO_INSTALL_DIR`, `PLUMBSTUDIO_RELEASE_BASE` | Installer settings; see the comments at the top of [install.sh](install.sh) and [install.ps1](install.ps1) |
 
 PlumbStudio doesn't read `.env` files. Set these in your shell, or store keys in the OS keyring through PlumbCenter.

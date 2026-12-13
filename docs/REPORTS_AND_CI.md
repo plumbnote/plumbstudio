@@ -72,26 +72,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: plumbnote/plumbstudio@main
+      - uses: plumbnote/plumbstudio@v1.3.0
         with:
           brief: campaigns/spring/brief.json
-          # until the next release, install from the repository (see below):
-          package: "plumbstudio @ git+https://github.com/plumbnote/plumbstudio"
 ```
 
 To report on a workspace instead, give `workspace: campaigns/spring/workspace.json` in place of `brief:`.
 
-`action.yml` is new and is not part of release 1.2.0. Use `@main` for now. Once a release that contains `action.yml` is out, pin to that release tag or to a commit SHA.
+`action.yml` is first released in 1.3.0. Pin to a release tag (as above) or to a commit SHA; `@main` follows the latest code.
 
-### The `package` input (needed until the next release)
+### The `package` input
 
-By default the Action runs `pip install plumbstudio`, which installs the latest release from PyPI. The `report` command is new after 1.2.0, so the 1.2.0 package does not have it. With it, the Action stops with exit 2 and this error:
+By default the Action runs `pip install plumbstudio`, which installs the latest release from PyPI. The `report` command is new in 1.3.0, so if you pin `package` to an older release (1.2.0 or earlier), the Action stops with exit 2 and this error:
 
 ```text
 The installed plumbstudio has no 'report' command. It is new after 1.2.0: use a later release, or set the package input (e.g. to a git URL of plumbnote/plumbstudio).
 ```
 
-Until the next release, set:
+To test unreleased code, install from the repository:
 
 ```yaml
 package: "plumbstudio @ git+https://github.com/plumbnote/plumbstudio"
@@ -106,7 +104,7 @@ package: "plumbstudio @ git+https://github.com/plumbnote/plumbstudio"
 | `brand` | `''` | Optional brand guidelines JSON file, used with `brief`. |
 | `channels` | `Email Social LinkedIn Blog` | Channels to generate from `brief`, separated by spaces. |
 | `out` | `plumbstudio-report` | Folder for `report.md`, `report.json`, `report.html` and `junit.xml`. |
-| `package` | `plumbstudio` | What pip installs. Pin it (for example `plumbstudio==1.2.0`), or give a path or git URL. |
+| `package` | `plumbstudio` | What pip installs. Pin it (for example `plumbstudio==1.3.0`), or give a path or git URL. |
 | `python-version` | `3.12` | Python used to run PlumbStudio (3.11 or later). |
 | `summary` | `true` | Add the Markdown report to the job summary. |
 | `upload` | `true` | Upload the `out` folder as a workflow artifact. |
@@ -133,7 +131,7 @@ Exit codes 2 and 3 always fail the step. Exit code 1 fails it only when `fail-on
 
 ```yaml
       - id: studio
-        uses: plumbnote/plumbstudio@main
+        uses: plumbnote/plumbstudio@v1.3.0
         with:
           brief: examples/brand-rules/brief.json
           brand: examples/brand-rules/brand.json
