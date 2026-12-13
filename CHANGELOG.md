@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Brand profiles: company name, website, products, tone, editorial guidelines, banned terms and default channels. Pick the brand in the sidebar; new briefs and drafts belong to it, and Drafts and Schedule show only its work. A new or empty workspace offers "Create your brand" first. Stored in `.plumbstudio/brands.json`; an existing `brand.json` carries over as "My brand", and drafts made before brands still show under every brand.
+- The sample campaign loads into its own "Demo" brand, labelled in the sidebar and with a banner, and File > Clear demo data removes it (including sample data loaded by earlier releases). It no longer mixes with your own campaigns.
+- A Guide button in the sidebar, and the guide opens once on first launch.
+
+### Changed
+- F1, `?` and the Guide button open the tour of the screen you are on and no longer switch to Brief & Brand.
+- Save revision sits with the copy, apart from the Review group (Your name, Note, Request changes, Approve), and is enabled only once the copy has changed.
+
 ## [1.3.0] - 2026-12-13
 
 ### Upgrade notes

@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from plumbstudio import providers
 from plumbstudio.generator import DEFAULT_CHANNELS, generate_drafts
-from plumbstudio.models import BrandGuidelines, Brief, DraftItem
+from plumbstudio.models import BrandProfile, BrandGuidelines, Brief, DraftItem
 from plumbstudio.presets import BrandPreset, PresetManager
 from plumbstudio._io import StaleFileError
 from plumbstudio.queue import EditorialQueue
@@ -53,6 +53,7 @@ class BriefWorkspaceWidget(QWidget):
 
     drafts_generated = Signal(int)
     sample_workspace_requested = Signal(str)
+    create_brand_requested = Signal()
 
     def __init__(
         self,
@@ -70,6 +71,7 @@ class BriefWorkspaceWidget(QWidget):
         self._max_length_spins: Dict[str, QSpinBox] = {}
         self._job: Optional[dict] = None
         self._brief_id: Optional[str] = None  # id of the brief loaded into the form
+        self._brand: Optional[BrandProfile] = None  # the sidebar's brand; new briefs belong to it
         self._ai_consent: set = set()  # providers the user agreed to send briefs to, this session
         self.last_notice = ""
 
@@ -251,8 +253,25 @@ class BriefWorkspaceWidget(QWidget):
         self.preset_banner.hide()
         self.refresh_presets()
 
+        # First run / empty workspace: the brand comes first.
+        self.brand_card = QGroupBox("Start here")
+        self.brand_card.setObjectName("createBrandCard")
+        brand_card_text = QLabel(
+            "Create your brand first: company name, website, products, tone, editorial guidelines, "
+            "banned terms and default channels. Every brief and draft then belongs to it."
+        )
+        brand_card_text.setWordWrap(True)
+        self.create_brand_btn = QPushButton("Create your brand")
+        self.create_brand_btn.setObjectName("createBrandBtn")
+        self.create_brand_btn.setProperty("variant", "primary")
+        self.create_brand_btn.clicked.connect(lambda _checked=False: self.create_brand_requested.emit())
+        brand_card_row = QHBoxLayout(self.brand_card)
+        brand_card_row.addWidget(brand_card_text, 1)
+        brand_card_row.addWidget(self.create_brand_btn)
+
         content = QWidget()
         content_layout = QVBoxLayout(content)
+        content_layout.addWidget(self.brand_card)
         content_layout.addWidget(starter_group)
         content_layout.addWidget(preset_group)
         generate_row = self._generate_row = QBoxLayout(QBoxLayout.Direction.LeftToRight)
@@ -453,6 +472,7 @@ class BriefWorkspaceWidget(QWidget):
             editorial_guidelines=guidelines,
             brand=brand,
         )
+        brief.brand_id = self._brand.brand_id if self._brand else ""
         # Keep a loaded brief's id, so Generate after an edit updates that brief, not a copy.
         if self._brief_id:
             brief.brief_id = self._brief_id
@@ -496,6 +516,21 @@ class BriefWorkspaceWidget(QWidget):
             spin.setValue(
                 brand.channel_max_lengths.get(channel, _default_max_length(channel))
             )
+
+    @property
+    def brand(self) -> Optional[BrandProfile]:
+        return self._brand
+
+    def set_brand(self, brand: Optional[BrandProfile]) -> None:
+        """Select the brand new briefs belong to: its rules and default channels fill the form."""
+        self._brand = brand
+        self.brand_card.setVisible(brand is None)
+        if brand is None:
+            return
+        self._apply_brand(brand.guidelines())
+        if brand.default_channels:
+            for channel, check in self._channel_checks.items():
+                check.setChecked(channel in brand.default_channels)
 
     def _apply_saved_brand(self) -> None:
         try:

@@ -27,6 +27,7 @@ class GuideDialog(QDialog):
         self.setModal(False)  # the user follows the tour in the window behind it
         self.resize(680, 340)
         self._show_page = show_page
+        self._navigate = False  # opening the guide never moves the window; stepping through a tour does
         self.tour_index = 0
         self.step_index = 0
 
@@ -79,6 +80,19 @@ class GuideDialog(QDialog):
         self.next_btn.clicked.connect(lambda: self.go(1))
         close_btn.clicked.connect(self.close)
         self.tour_list.setCurrentRow(0)
+        self._navigate = True
+
+    def open_at_page(self, page: int) -> None:
+        """Show the tour about ``page`` (the screen the user is on), without switching screens."""
+        index = next((i for i, tour in enumerate(TOURS) if tour.page == page), 0)
+        self._navigate = False
+        try:
+            if self.tour_list.currentRow() == index:
+                self.start_tour(index)
+            else:
+                self.tour_list.setCurrentRow(index)
+        finally:
+            self._navigate = True
 
     def start_tour(self, index: int) -> None:
         if self.tour_list.currentRow() != index:
@@ -100,7 +114,8 @@ class GuideDialog(QDialog):
     def _render(self) -> None:
         tour = TOURS[self.tour_index]
         step = tour.steps[self.step_index]
-        self._show_page(tour.page)
+        if self._navigate:
+            self._show_page(tour.page)
         self.progress.setText(f"Step {self.step_index + 1} of {len(tour.steps)}")
         self.step_title.setText(step.title)
         self.step_text.setText(step.text)

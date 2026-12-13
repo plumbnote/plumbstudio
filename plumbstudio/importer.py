@@ -12,6 +12,7 @@ REQUIRED_BRIEF_FIELDS = ["product", "benefit", "cta", "audience"]
 _BRIEF_TYPES = {
     "brief_id": str, "product": str, "benefit": str, "cta": str, "audience": str,
     "product_facts": list, "audience_notes": str, "editorial_guidelines": str, "brand": dict,
+    "brand_id": str,
 }
 _BRAND_TYPES = {"voice": str, "editorial_guidelines": str, "banned_terms": list, "channel_max_lengths": dict}
 _TYPE_NAMES = {str: "text", list: "a list of text", dict: "an object"}

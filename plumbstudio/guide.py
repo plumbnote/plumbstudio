@@ -22,9 +22,14 @@ class Tour:
 
 TOURS: Tuple[Tour, ...] = (
     Tour("brief", "Brief & Brand (Ctrl+1)", 0, (
+        Step("Create your brand",
+             "Press Create your brand (or New brand in the sidebar): company name, website, products, tone, "
+             "editorial guidelines, banned terms and default channels. Briefs and drafts belong to the brand "
+             "selected in the sidebar, and each brand sees only its own drafts and schedule."),
         Step("Start from something",
              "Under Quick start, pick a starter template and press Load Template, or press Load Sample "
-             "Workspace to open a finished sample campaign.",
+             "Workspace to open a finished sample campaign in a separate Demo brand. File > Clear demo data "
+             "removes it again.",
              "plumbstudio demo --out my-demo"),
         Step("Write the product brief",
              "Fill Product brief: product, benefit, call to action and audience are required. Put every "

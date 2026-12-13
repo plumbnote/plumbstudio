@@ -11,6 +11,8 @@ from PySide6.QtCore import QByteArray, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QScrollArea,
@@ -35,17 +37,21 @@ from plumbstudio.backup import (
     rollback_workspace_files,
     snapshot_workspace_files,
 )
+from plumbstudio.brands import DEMO_BRAND_ID, clear_demo_data, demo_brand, demo_draft_ids, has_demo_data
 from plumbstudio.exporter import write_campaign_html, write_campaign_markdown
+from plumbstudio.models import BrandProfile
 from plumbstudio.queue import EditorialQueue, default_workspace_path, open_workspace
 from plumbstudio.scheduler import LocalSchedulingAdapter, schedules_path_for
 from plumbstudio.settings_sync import default_settings_path, load_shared_theme, save_shared_theme
 from plumbstudio.templates import list_starter_templates, populate_sample_workspace
+from plumbstudio.ui.brand_dialog import BrandProfileDialog
 from plumbstudio.ui.brief_workspace import BriefWorkspaceWidget
 from plumbstudio.ui.briefs import STORE_ERRORS, open_brief_store
 from plumbstudio.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from plumbstudio.ui.draft_composer import DraftComposerWidget
 from plumbstudio.ui.guide_dialog import GuideDialog
 from plumbnote_common.design import SIDEBAR_WIDTH
+from plumbnote_common.qt.widgets import Banner
 from plumbstudio.ui.icons import app_icon, nav_icon
 from plumbstudio.ui.schedule_board import ScheduleBoardWidget
 from plumbstudio.ui.search_bar import GlobalSearchBar
@@ -157,7 +163,41 @@ class PlumbStudioMainWindow(QMainWindow):
         title_row.addWidget(title)
         title_row.addStretch()
         side_layout.addLayout(title_row)
+        brand_label = QLabel("Brand")
+        brand_label.setProperty("role", "muted")
+        self.brand_combo = QComboBox()
+        self.brand_combo.setObjectName("brandCombo")
+        self.brand_combo.setAccessibleName("Active brand")
+        self.brand_combo.setToolTip("Briefs and drafts belong to the brand selected here")
+        self.brand_combo.setMinimumContentsLength(10)
+        self.brand_combo.activated.connect(lambda _index: self._on_brand_chosen())
+        self.edit_brand_btn = QPushButton("Edit")
+        self.new_brand_btn = QPushButton("New brand")
+        for button, name in ((self.edit_brand_btn, "editBrandBtn"), (self.new_brand_btn, "newBrandBtn")):
+            button.setObjectName(name)
+            button.setProperty("variant", "ghost")
+            button.setProperty("size", "sm")
+        self.edit_brand_btn.setAccessibleName("Edit the active brand profile")
+        self.new_brand_btn.setAccessibleName("Create a new brand profile")
+        self.edit_brand_btn.clicked.connect(lambda _checked=False: self.edit_brand())
+        self.new_brand_btn.clicked.connect(lambda _checked=False: self.create_brand())
+        brand_buttons = QHBoxLayout()
+        brand_buttons.setContentsMargins(0, 0, 0, 0)
+        brand_buttons.addWidget(self.edit_brand_btn)
+        brand_buttons.addWidget(self.new_brand_btn)
+        side_layout.addWidget(brand_label)
+        side_layout.addWidget(self.brand_combo)
+        side_layout.addLayout(brand_buttons)
+        side_layout.addSpacing(8)
         side_layout.addWidget(self.nav_list, stretch=1)
+        self.guide_button = QPushButton("Guide")
+        self.guide_button.setObjectName("sidebarGuideBtn")
+        self.guide_button.setProperty("variant", "ghost")
+        self.guide_button.setProperty("size", "sm")
+        self.guide_button.setAccessibleName("Open the guide for this screen")
+        self.guide_button.setToolTip("Guided tour of the screen you are on (F1 or ?)")
+        self.guide_button.clicked.connect(lambda _checked=False: self.open_guide())
+        side_layout.addWidget(self.guide_button)
         theme_button = self.theme_button = QPushButton("Toggle dark / light")
         theme_button.setProperty("variant", "ghost")
         theme_button.setProperty("size", "sm")
@@ -175,6 +215,16 @@ class PlumbStudioMainWindow(QMainWindow):
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(0)
         right_layout.addWidget(self.search_bar)
+        self.demo_banner = Banner(
+            "info",
+            "Demo data: this is the sample brand. Your own brands never show it.",
+            "Clear demo data",
+            parent=self,
+        )
+        self.demo_banner.setObjectName("demoBanner")
+        self.demo_banner.action_clicked.connect(lambda: self.clear_demo_data())
+        self.demo_banner.hide()
+        right_layout.addWidget(self.demo_banner)
         right_layout.addWidget(self.stack, stretch=1)
 
         body = QWidget()
@@ -195,6 +245,7 @@ class PlumbStudioMainWindow(QMainWindow):
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.brief_view.drafts_generated.connect(self._on_drafts_generated)
         self.brief_view.sample_workspace_requested.connect(self._load_sample_interactive)
+        self.brief_view.create_brand_requested.connect(lambda: self.create_brand())
         self.schedule_view.status_message.connect(self._show_message)
         self.draft_view.draft_updated.connect(self._on_draft_updated)
         self.draft_view.load_sample_requested.connect(
@@ -214,6 +265,7 @@ class PlumbStudioMainWindow(QMainWindow):
         )
 
         self.restore_ui_state()
+        self.reload_brands()
         self._update_status()
 
     def _build_menus(self) -> None:
@@ -222,6 +274,7 @@ class PlumbStudioMainWindow(QMainWindow):
             ("New workspace…", QKeySequence.New, self._new_workspace),
             ("Open workspace…", QKeySequence.Open, self._pick_workspace),
             ("Load sample workspace", QKeySequence("Ctrl+Shift+S"), self._load_sample_interactive),
+            ("Clear demo data…", QKeySequence(), self.clear_demo_data),
             ("Reload from disk", QKeySequence(Qt.Key_F5), self._reload_workspace),
             ("Export campaign as Markdown…", QKeySequence("Ctrl+Shift+M"), self._export_campaign_markdown_dialog),
             ("Export campaign as HTML…", QKeySequence("Ctrl+Shift+H"), self._export_campaign_html_dialog),
@@ -293,13 +346,145 @@ class PlumbStudioMainWindow(QMainWindow):
         self.update_checked.connect(self._show_message)
 
     def open_guide(self) -> GuideDialog:
-        """The ? key: guided tours that switch this window to the screen each step describes."""
+        """F1, ? or the sidebar Guide button: the tour of the screen on show, without leaving it.
+
+        Stepping through a tour (Next, Back, another tour) then switches to the screen it describes.
+        """
         if getattr(self, "_guide", None) is None:
             self._guide = GuideDialog(self.nav_list.setCurrentRow, self)
+        self._guide.open_at_page(max(self.nav_list.currentRow(), 0))
         self._guide.show()
         self._guide.raise_()
         self._guide.activateWindow()
         return self._guide
+
+    def show_first_run_guide(self) -> bool:
+        """Open the guide once, on the first launch only. Returns whether it opened."""
+        settings = self._qsettings()
+        if str(settings.value("guide/first_run_shown", "false")).lower() == "true":
+            return False
+        settings.setValue("guide/first_run_shown", "true")
+        self.open_guide()
+        return True
+
+    # -- brands ------------------------------------------------------------
+
+    def _brand_store(self):
+        return open_brief_store(self._queue)
+
+    @property
+    def active_brand(self) -> Optional[BrandProfile]:
+        return self._active_brand
+
+    def reload_brands(self) -> None:
+        """Read the workspace's brands and show the active one on every page."""
+        try:
+            brands, active = self._brand_store().load_brands()
+        except STORE_ERRORS as exc:
+            brands, active = [], ""
+            self._show_message(f"Could not read the brand profiles: {exc}")
+        self._brands = brands
+        self._active_brand = next((b for b in brands if b.brand_id == active), None)
+        self.brand_combo.blockSignals(True)
+        self.brand_combo.clear()
+        for brand in brands:
+            self.brand_combo.addItem(brand.label, brand.brand_id)
+        if not brands:
+            self.brand_combo.addItem("No brand yet", "")
+        self.brand_combo.setCurrentIndex(max(self.brand_combo.findData(active), 0))
+        self.brand_combo.setEnabled(bool(brands))
+        self.brand_combo.blockSignals(False)
+        self.edit_brand_btn.setEnabled(self._active_brand is not None)
+        self.brief_view.set_brand(self._active_brand)
+        self.draft_view.set_brand(self._active_brand)
+        self.schedule_view.set_brand(self._active_brand)
+        self.demo_banner.setVisible(bool(self._active_brand and self._active_brand.demo))
+
+    def select_brand(self, brand_id: str) -> None:
+        if not self.draft_view.confirm_discard():
+            self.reload_brands()  # put the combo back
+            return
+        try:
+            self._brand_store().set_active_brand(brand_id)
+        except STORE_ERRORS as exc:
+            QMessageBox.warning(self, "Switch brand failed", str(exc))
+        self.reload_brands()
+        self._update_status()
+
+    def _on_brand_chosen(self) -> None:
+        brand_id = self.brand_combo.currentData()
+        if brand_id and (self._active_brand is None or brand_id != self._active_brand.brand_id):
+            self.select_brand(brand_id)
+
+    def save_brand(self, brand: BrandProfile) -> None:
+        """Store a brand profile and make it the active brand."""
+        self._brand_store().upsert_brand(brand)
+        self.reload_brands()
+        self._update_status()
+        self._show_message(f"Brand '{brand.name}' saved and selected.")
+
+    def create_brand(self) -> Optional[BrandProfile]:
+        dialog = BrandProfileDialog(parent=self)
+        if dialog.exec() != QDialog.Accepted:
+            return None
+        brand = dialog.profile()
+        try:
+            self.save_brand(brand)
+        except STORE_ERRORS as exc:
+            QMessageBox.warning(self, "Save brand failed", str(exc))
+            return None
+        self.nav_list.setCurrentRow(0)
+        return brand
+
+    def edit_brand(self) -> Optional[BrandProfile]:
+        if self._active_brand is None:
+            return self.create_brand()
+        dialog = BrandProfileDialog(self._active_brand, parent=self)
+        if dialog.exec() != QDialog.Accepted:
+            return None
+        brand = dialog.profile()
+        try:
+            self.save_brand(brand)
+        except STORE_ERRORS as exc:
+            QMessageBox.warning(self, "Save brand failed", str(exc))
+            return None
+        return brand
+
+    def clear_demo_data(self, confirm: bool = True) -> int:
+        """Delete the demo brand with its drafts, schedules and brief. Returns drafts removed."""
+        store = self._brand_store()
+        try:
+            if not has_demo_data(self._queue, store):
+                self._show_message("There is no demo data in this workspace.")
+                return 0
+        except STORE_ERRORS as exc:
+            QMessageBox.warning(self, "Clear demo data failed", str(exc))
+            return 0
+        count = len(demo_draft_ids(self._queue))
+        if confirm and QMessageBox.question(
+            self,
+            "Clear demo data?",
+            f"Delete the demo brand and its {count} sample draft(s), their schedules and the sample brief?\n\n"
+            "Your own brands and drafts are not touched.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return 0
+        if not self.draft_view.confirm_discard():
+            return 0
+        try:
+            removed = clear_demo_data(self._queue, self._scheduler, store)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Clear demo data failed", str(exc))
+            return 0
+        self.undo_stack.clear()  # snapshots may hold the deleted drafts
+        self.reload_brands()
+        self.draft_view.refresh_channel_filter()
+        self.draft_view.refresh_queue_list()
+        self.schedule_view.refresh()
+        self._update_status()
+        self._show_message(f"Cleared demo data: {removed} draft(s) removed.")
+        return removed
 
     def update_check_enabled(self) -> bool:
         if updater.disabled_by_env():
@@ -368,6 +553,7 @@ class PlumbStudioMainWindow(QMainWindow):
         # Undo commands hold snapshots of the previous workspace; replaying them
         # here would write that data over the newly opened one.
         self.undo_stack.clear()
+        self.reload_brands()
         self._update_status()
         if self.brief_view.preset_warning:
             self._show_message(self.brief_view.preset_warning)
@@ -583,14 +769,14 @@ class PlumbStudioMainWindow(QMainWindow):
         return False
 
     def _load_sample_interactive(self, template_id: str = "field-notes-demo") -> int:
-        """Menu/button entry point: never mix sample data into real work unasked."""
-        if self._queue.list_drafts():
+        """Menu/button entry point: the sample goes into the demo brand, never into real work."""
+        if demo_draft_ids(self._queue):
             answer = QMessageBox.question(
                 self,
-                "Add sample data?",
-                "This workspace already has drafts. Loading the sample adds 3 sample drafts, "
-                "one sample approval and one sample schedule to it.\n\n"
-                "Use File > New workspace to explore the sample separately.\n\nAdd them here?",
+                "Add another sample copy?",
+                "The demo brand already holds the sample data. Loading it again adds 3 more sample "
+                "drafts, one sample approval and one sample schedule to the demo brand.\n\n"
+                "Your own brands are not touched either way.\n\nAdd them?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -599,9 +785,16 @@ class PlumbStudioMainWindow(QMainWindow):
         return self.load_sample_workspace(template_id)
 
     def load_sample_workspace(self, template_id: str = "field-notes-demo") -> int:
-        """Populate the active workspace with starter brief, drafts, approval, and schedule."""
+        """Load the sample brief, drafts, approval and schedule into the demo brand, and select it."""
+        store = open_brief_store(self._queue)
+        try:
+            brands, _active = store.load_brands()
+            demo = next((b for b in brands if b.brand_id == DEMO_BRAND_ID), None) or demo_brand()
+            store.upsert_brand(demo)  # the demo brand becomes the active one
+        except STORE_ERRORS:
+            pass
         brief, draft_count, sched_count = populate_sample_workspace(
-            self._queue, self._scheduler, template_id=template_id
+            self._queue, self._scheduler, template_id=template_id, brand_id=DEMO_BRAND_ID
         )
         # Save the brief so per-draft tools (A/B scoring, link hygiene, the
         # compliance re-check) can find the CTA, product and channel limits.
@@ -609,14 +802,15 @@ class PlumbStudioMainWindow(QMainWindow):
             open_brief_store(self._queue).save_brief(brief)
         except STORE_ERRORS:
             pass
+        self.reload_brands()
         self.brief_view.load_from_dict(brief.to_dict())
         self.draft_view.refresh_channel_filter()
         self.draft_view.refresh_queue_list()
         self.schedule_view.refresh()
         self.nav_list.setCurrentRow(1)
         self._show_message(
-            f"Loaded sample data: {draft_count} drafts, {sched_count} schedule. "
-            "The approval is marked 'Sample data', not a real sign-off."
+            f"Loaded sample data into the demo brand: {draft_count} drafts, {sched_count} schedule. "
+            "The approval is marked 'Sample data', not a real sign-off. File > Clear demo data removes it."
         )
         return draft_count
 
@@ -803,8 +997,10 @@ class PlumbStudioMainWindow(QMainWindow):
         drafts = len(self._queue.list_drafts())
         scheduled = len(self._scheduler.list_schedules(status="scheduled"))
         delivered = len(self._scheduler.list_schedules(status="delivered"))
+        brand = getattr(self, "_active_brand", None)
         self.status_label.setText(
-            f"Workspace: {self._workspace_path.name} · "
+            (f"Brand: {brand.label} · " if brand else "")
+            + f"Workspace: {self._workspace_path.name} · "
             f"{drafts} drafts · {scheduled} scheduled · {delivered} marked posted"
         )
         self.status_label.setToolTip(str(self._workspace_path.resolve()))

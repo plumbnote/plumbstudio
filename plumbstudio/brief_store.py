@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from ._io import write_json_atomic
 from .importer import load_brand_guidelines, load_brief
-from .models import BrandGuidelines, Brief
+from .models import BrandGuidelines, BrandProfile, Brief
 
 
 PathLike = Union[str, Path]
+
+# The id given to the brand migrated from a pre-brands workspace's brand.json.
+LEGACY_BRAND_ID = "my-brand"
 
 
 class BriefStore:
@@ -22,6 +25,7 @@ class BriefStore:
         self.root = self.workspace_dir / ".plumbstudio"
         self.briefs_path = self.root / "briefs.json"
         self.brand_path = self.root / "brand.json"
+        self.brands_path = self.root / "brands.json"
 
     def load(self) -> Dict[str, Any]:
         """Return the saved briefs and brand guidelines."""
@@ -88,6 +92,56 @@ class BriefStore:
     def save_brand(self, brand: BrandGuidelines) -> None:
         """Write brand guidelines to ``.plumbstudio/brand.json``."""
         write_json_atomic(self.brand_path, brand.to_dict())
+
+    def remove_briefs(self, brief_ids) -> None:
+        """Drop the briefs with these ids (no write when none match)."""
+        ids = set(brief_ids)
+        briefs = self.load_briefs()
+        kept = [brief for brief in briefs if brief.brief_id not in ids]
+        if len(kept) != len(briefs):
+            self.save_briefs(kept)
+
+    # -- brand profiles ----------------------------------------------------
+
+    def load_brands(self) -> Tuple[List[BrandProfile], str]:
+        """The brand profiles and the active brand's id ("" when there are none).
+
+        A workspace from before brand profiles has only ``brand.json``: it is offered as one
+        brand, "My brand", so its voice and rules carry over. Nothing is written until a save.
+        """
+        data = self._read_json(self.brands_path)
+        if isinstance(data, dict) and isinstance(data.get("brands"), list):
+            brands = [BrandProfile.from_dict(dict(item)) for item in data["brands"] if isinstance(item, dict)]
+            ids = [brand.brand_id for brand in brands]
+            active = data.get("active")
+            return brands, active if active in ids else (ids[0] if ids else "")
+        legacy = self.load_brand()
+        if legacy is None:
+            return [], ""
+        brand = BrandProfile(brand_id=LEGACY_BRAND_ID, name="My brand", **legacy.to_dict())
+        return [brand], brand.brand_id
+
+    def save_brands(self, brands: List[BrandProfile], active: str = "") -> None:
+        write_json_atomic(self.brands_path, {"active": active, "brands": [b.to_dict() for b in brands]})
+
+    def upsert_brand(self, brand: BrandProfile, make_active: bool = True) -> None:
+        """Insert or replace a brand by id; by default it becomes the active brand."""
+        brands, active = self.load_brands()
+        brands = [b for b in brands if b.brand_id != brand.brand_id] + [brand]
+        self.save_brands(brands, brand.brand_id if make_active or not active else active)
+
+    def set_active_brand(self, brand_id: str) -> None:
+        brands, _active = self.load_brands()
+        if any(b.brand_id == brand_id for b in brands):
+            self.save_brands(brands, brand_id)
+
+    def remove_brand(self, brand_id: str) -> None:
+        """Delete a brand; the first remaining one becomes active if it was."""
+        brands, active = self.load_brands()
+        brands = [b for b in brands if b.brand_id != brand_id]
+        if active == brand_id:
+            active = brands[0].brand_id if brands else ""
+        self.save_brands(brands, active)
 
     def import_brief(self, path: PathLike) -> Brief:
         """Validate a brief JSON file and store it."""

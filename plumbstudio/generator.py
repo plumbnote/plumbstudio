@@ -64,6 +64,7 @@ def generate_drafts(
 
         draft = DraftItem(
             brief_id=brief.brief_id,
+            brand_id=brief.brand_id,
             channel=channel,
             status="awaiting_review",
             revisions=[revision],
