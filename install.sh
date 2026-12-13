@@ -13,7 +13,7 @@
 # checks that the installed version runs. No sudo needed.
 #
 # Settings (environment variables):
-#   PLUMBSTUDIO_VERSION       release to install (default 1.2.0)
+#   PLUMBSTUDIO_VERSION       release to install (default 1.3.0)
 #   PLUMBSTUDIO_HOME          install folder (default ~/.local/share/plumbstudio)
 #   PLUMBSTUDIO_BIN_DIR       where the launchers go (default ~/.local/bin)
 #   PLUMBSTUDIO_PYTHON        Python 3.11+ interpreter to use (default: python3)
@@ -22,7 +22,7 @@
 set -eu
 
 REPO="plumbnote/plumbstudio"
-VERSION="${PLUMBSTUDIO_VERSION:-1.2.0}"
+VERSION="${PLUMBSTUDIO_VERSION:-1.3.0}"
 VERSION="${VERSION#v}"
 TAG="v${VERSION}"
 RELEASE_BASE="${PLUMBSTUDIO_RELEASE_BASE:-https://github.com/${REPO}/releases/download/${TAG}}"

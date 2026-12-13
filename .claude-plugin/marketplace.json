@@ -8,7 +8,7 @@
       "name": "plumbstudio",
       "source": "./plugins/plumbstudio",
       "description": "Draft marketing copy from a brief and check it for claims the brief does not support. Offline; never approves, schedules or publishes.",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "author": { "name": "Plumbnote" },
       "homepage": "https://plumbnote.github.io/plumbstudio/",
       "repository": "https://github.com/plumbnote/plumbstudio",

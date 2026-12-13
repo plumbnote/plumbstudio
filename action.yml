@@ -26,7 +26,7 @@ inputs:
     required: false
     default: plumbstudio-report
   package:
-    description: What pip installs. Default the latest plumbstudio from PyPI; pin it with e.g. "plumbstudio==1.2.0", or give a path or git URL.
+    description: What pip installs. Default the latest plumbstudio from PyPI; pin it with e.g. "plumbstudio==1.3.0", or give a path or git URL.
     required: false
     default: plumbstudio
   python-version:

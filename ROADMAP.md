@@ -3,7 +3,7 @@
 What PlumbStudio is working towards, and what it will not do. Nothing here has a date; open an
 issue to argue for or against an item.
 
-## Shipped (1.2.0 and the next release)
+## Shipped (1.2.0 and 1.3.0)
 
 - Brief to Email, Social, LinkedIn and Blog drafts, offline templates or your own AI provider.
 - Review with revisions, diffs, checks (unsupported claims, banned terms, length, CTA, product),

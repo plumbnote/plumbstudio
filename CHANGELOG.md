@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
+### Upgrade notes
+- New core dependency: `plumbnote-common>=0.2.1,<0.3` (from PyPI). The `gui` extra adds `plumbnote-common[qt]`. Your keys, `providers.json` and `settings.json` stay where they are.
+- The GitHub Action needs PlumbStudio 1.3.0 or later (`report` is new); pin it with `uses: plumbnote/plumbstudio@v1.3.0`.
+
 ### Added
 - `plumbstudio report --format markdown|json|html|junit|all [--out PATH]`: every draft's status and checks, and every schedule; exits 1 when a check failed, so CI can gate on it.
 - A GitHub Action (`action.yml`): installs PlumbStudio from PyPI, generates drafts from a brief or reads a workspace, writes the report to the job summary and as an artifact, can comment on the pull request, and fails on a failed check. Offline; never calls an AI provider.
@@ -19,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A System theme that follows the OS live, next to Dark and Light (saved as `"system"` in the shared `settings.json`).
 
 ### Changed
-- The desktop app uses the shared Plumbnote design system (`plumbnote-common[qt]>=0.2.0`, a new dependency of the `gui` extra): bundled Inter and JetBrains Mono, Lucide icons, the shared spacing, type scale, buttons, badges, empty states, banners and spinner, and an accent taken from the app's lilac tile. See `docs/UI_AUDIT.md`.
+- The desktop app uses the shared Plumbnote design system (`plumbnote-common[qt]`, a new dependency of the `gui` extra): bundled Inter and JetBrains Mono, Lucide icons, the shared spacing, type scale, buttons, badges, empty states, banners and spinner, and an accent taken from the app's lilac tile. See `docs/UI_AUDIT.md`.
 - The shared Plumbnote home, `settings.json` and AI-key lookup now come from `plumbnote-common` (`>=0.2.1,<0.3`, now a core dependency), not from copies inside PlumbStudio. Storage is unchanged: keyring service `plumbnote`, account `<id>`, DPAPI fallback `secrets/<id>.bin`. Keys saved by PlumbCenter before 1.2.0 (keyring account `provider.<id>`) are read too.
 - Narrow windows (900x600) no longer scroll sideways: side-by-side groups stack below a page width of about 820 px.
 - Faster startup: one bundled font family instead of a system fallback list, and the theme is applied before the window is built. See `docs/PERFORMANCE_AUDIT.md`.
@@ -28,9 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A saved Light theme now applies at startup. Before, the app always started with the dark stylesheet.
 
-## [1.2.0] - Unreleased
-
-Not tagged or published yet.
+## [1.2.0] - 2026-12-13
 
 ### Upgrade notes
 - **Python 3.11 or newer** is required (3.9 and 3.10 are end-of-life).
@@ -128,5 +132,7 @@ The first feature release after 1.0: faster onboarding, safer review, and a one-
 - Standalone preview (`python demo/run.py` and `demo/fixture.json`) remains 100% intact and backwards compatible.
 - All CLI workflows (`plumbstudio generate`, `queue`, `inspect`, `revise`, `request-changes`, `approve`, `schedule`, `deliver`, `schedules`) remain backwards compatible.
 
+[Unreleased]: https://github.com/plumbnote/plumbstudio/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.3.0
 [1.2.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.2.0
 [1.1.0]: https://github.com/plumbnote/plumbstudio/releases/tag/v1.1.0
