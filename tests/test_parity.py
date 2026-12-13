@@ -160,6 +160,7 @@ def test_server_json_matches_the_package():
     server = json.loads((REPO / "server.json").read_text(encoding="utf-8"))
     assert server["name"] == "io.github.plumbnote/plumbstudio"
     assert server["version"] == __version__
+    assert len(server["description"]) <= 100  # the MCP Registry rejects longer descriptions
     (package,) = server["packages"]
     assert (package["registryType"], package["identifier"], package["version"]) == ("pypi", "plumbstudio", __version__)
     assert package["packageArguments"] == [{"type": "positional", "value": "mcp"}]
