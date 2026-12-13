@@ -7,7 +7,7 @@ import traceback
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, demo
+from . import __version__, demo, mcp
 from ._io import RefusedError, StaleFileError
 from .importer import load_brief, load_brand_guidelines
 from .generator import generate_drafts, DEFAULT_CHANNELS
@@ -35,6 +35,7 @@ def create_parser() -> argparse.ArgumentParser:
             "  plumbstudio schedule <draft_id> --at 2027-06-01T10:00:00Z\n"
             "  plumbstudio export campaign.md\n"
             "  plumbstudio ai-status                              # is AI set up? what is missing?\n"
+            "  plumbstudio mcp setup                              # use it from Claude, Cursor, VS Code, CLIs\n"
             "\n"
             "PlumbStudio schedules approved copy and exports it; it does not publish to any\n"
             "channel. 'mark-posted' only records that you posted it yourself.\n"
@@ -155,6 +156,36 @@ def create_parser() -> argparse.ArgumentParser:
     demo_parser.add_argument("--out", help="Keep the workspace and exports in this new or empty folder")
     demo_parser.add_argument("--open", action="store_true", help="Then open it in the desktop app (needs --out)")
 
+    # mcp command
+    mcp_parser = subparsers.add_parser(
+        "mcp",
+        help="Run the MCP server for Claude, Cursor, VS Code and terminal agents (stdio)",
+        description=(
+            "Without a subcommand: run a local MCP server on stdin/stdout. Its tools check copy, "
+            "write template drafts into a workspace you name, and read the queue; nothing approves, "
+            "schedules, exports or calls an AI provider. 'mcp setup' connects it to a client."
+        ),
+    )
+    mcp_sub = mcp_parser.add_subparsers(dest="mcp_command")
+    setup_parser = mcp_sub.add_parser(
+        "setup",
+        help="Connect the MCP server to a client (no --client: list them and change nothing)",
+        description=(
+            "claude-desktop, cursor and gemini: merge the server into the client's config file "
+            "(a .bak copy is kept). claude-code, codex, opencode and vscode: print the command or "
+            "snippet to use. --print prints instead of writing."
+        ),
+    )
+    setup_parser.add_argument("--client", choices=mcp.CLIENTS, help="The client to set up")
+    setup_parser.add_argument("--print", dest="print_only", action="store_true",
+                              help="Print the config instead of writing it")
+
+    # skill command
+    skill_parser = subparsers.add_parser("skill", help="Install or locate the Claude skill for PlumbStudio")
+    skill_sub = skill_parser.add_subparsers(dest="skill_command", required=True)
+    skill_sub.add_parser("install", help="Copy the skill to ~/.claude/skills/plumbstudio/ (Claude Code)")
+    skill_sub.add_parser("path", help="Print where the packaged SKILL.md is (to upload it to Claude)")
+
     # gui command
     gui_parser = subparsers.add_parser("gui", help="Launch the PlumbStudio native Qt 6 desktop app")
     gui_parser.add_argument("--open-campaign", help="Open a campaign workspace file or directory")
@@ -178,6 +209,14 @@ def main(args: Optional[List[str]] = None) -> int:
             return cmd_gui(parsed)
         if parsed.command == "ai-status":  # needs no workspace
             return cmd_ai_status(parsed)
+        if parsed.command == "mcp":
+            if parsed.mcp_command == "setup":
+                return mcp.setup(parsed.client, parsed.print_only)
+            mcp.serve(sys.stdin.buffer, sys.stdout.buffer)
+            return EXIT_OK
+        if parsed.command == "skill":
+            print(mcp.skill_install() if parsed.skill_command == "install" else mcp.skill_source())
+            return EXIT_OK
         if parsed.command == "demo":  # uses its own folder, never your workspace
             if parsed.open and not parsed.out:
                 raise ValueError("--open needs --out, so the workspace still exists when the app opens it")

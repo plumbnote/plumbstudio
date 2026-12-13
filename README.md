@@ -50,6 +50,32 @@ Next: plumbstudio demo --out my-demo    # keep the workspace and the exported fi
 
 `plumbstudio demo` is new on `main` and not in v1.1.0 yet. With the one-line installers, open PlumbStudio and click **Brief & Brand → Load Sample Workspace** instead.
 
+## Use it from Claude, Cursor, VS Code or your terminal agent
+
+`plumbstudio mcp` is a local MCP server (stdio, no network, no extra install). Connect it once:
+
+```sh
+plumbstudio mcp setup --client claude-desktop   # writes Claude Desktop's config (keeps a .bak); restart it
+plumbstudio mcp setup --client cursor           # writes ~/.cursor/mcp.json
+plumbstudio mcp setup --client vscode           # prints the .vscode/mcp.json snippet
+plumbstudio mcp setup --client claude-code      # Claude Code: prints the `claude mcp add` command to run
+plumbstudio mcp setup --client codex            # Codex: prints the `codex mcp add` command to run
+plumbstudio mcp setup --client gemini           # Gemini CLI: writes ~/.gemini/settings.json
+plumbstudio mcp setup --client opencode         # OpenCode: prints the `opencode mcp add` command to run
+plumbstudio skill install                       # the PlumbStudio skill for Claude Code
+```
+
+`plumbstudio mcp setup` alone lists every client and changes nothing; `--print` shows a config instead of writing it. For Claude.ai or Claude Desktop, zip the folder holding the `SKILL.md` that `plumbstudio skill path` prints, and upload it as a skill.
+
+Tools:
+
+- `check_copy`: checks copy for claims not in the brief, banned terms, length and CTA/product mentions; writes nothing.
+- `generate_drafts`: writes template drafts (never an AI provider) into the workspace folder you name, awaiting review.
+- `list_queue`: the drafts in a workspace, with id, channel, status and text.
+- `show_draft`: one draft's revisions, check results and review notes.
+
+There is no tool to approve, schedule, mark posted or export: a person does that in PlumbStudio. ChatGPT and Grok only connect to MCP servers on the internet, which PlumbStudio does not offer, and there is no official Grok terminal agent to set up.
+
 ## Next steps
 
 - Keep the sample and open it in the app: `plumbstudio demo --out my-demo --open`.
@@ -128,6 +154,8 @@ plumbstudio mark-posted [<schedule_id>] [--all-due] [--as-of "2026-12-01T12:00:0
 plumbstudio schedules [--status scheduled|delivered|failed] [--channel Email|Social|...]
 plumbstudio export campaign.md        # or .html, .ics, .csv, .json (unreleased)
 plumbstudio ai-status [--provider groq]   # is AI set up, and if not, what is missing (unreleased)
+plumbstudio mcp                           # MCP server on stdio; `mcp setup` connects a client (unreleased)
+plumbstudio skill install|path            # the Claude skill (unreleased)
 
 plumbstudio-gui --workspace path/to/workspace.json   # open a workspace
 plumbstudio-gui --import-brief brief.json            # start from a brief
