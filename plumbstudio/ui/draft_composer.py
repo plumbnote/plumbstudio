@@ -34,7 +34,8 @@ from PySide6.QtWidgets import (
 from plumbstudio.exporter import write_campaign_markdown
 from plumbstudio.generator import run_guideline_checks
 from plumbstudio.hygiene import apply_hygiene_fixes, validate_copy_hygiene
-from plumbstudio.models import DraftItem, GuidelineCheck, ScheduleRecord
+from plumbstudio.brands import drafts_for
+from plumbstudio.models import BrandProfile, DraftItem, GuidelineCheck, ScheduleRecord
 from plumbstudio._io import StaleFileError
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.readability import analyze_text
@@ -101,6 +102,7 @@ class DraftComposerWidget(QWidget):
         self._queue = queue
         self._scheduler = scheduler
         self._theme_mode = theme_mode
+        self._brand: Optional[BrandProfile] = None
         self._undo_stack = undo_stack or QUndoStack(self)
         self._current_draft_id: Optional[str] = None
         self._loaded = ("", "")  # (subject, body) as last loaded from the queue
@@ -148,6 +150,8 @@ class DraftComposerWidget(QWidget):
 
         self.save_revision_btn = QPushButton("Save revision")
         self.save_revision_btn.setShortcut("Ctrl+S")
+        self.save_revision_btn.setObjectName("draftSaveRevisionBtn")
+        self.save_revision_btn.setToolTip("Save the edited copy as a new revision (Ctrl+S). Enabled once the copy changes.")
         self.approve_btn = QPushButton("Approve")
         self.approve_btn.setProperty("variant", "primary")
         self.approve_btn.setObjectName("draftApproveBtn")
@@ -247,17 +251,27 @@ class DraftComposerWidget(QWidget):
         hygiene_row.addWidget(self.hygiene_status_label, 1)
         hygiene_row.addWidget(self.hygiene_fix_btn)
         editor_layout.addLayout(hygiene_row)
+        # Save revision belongs to the copy above it, apart from the reviewer's fields below,
+        # so it is not hit by accident; it is enabled only once the copy has changed.
+        save_row = QHBoxLayout()
+        save_row.addStretch()
+        save_row.addWidget(self.save_revision_btn)
+        editor_layout.addLayout(save_row)
+        editor_layout.addSpacing(16)
+        review_box = QGroupBox("Review")
+        review_box.setObjectName("draftReviewBox")
         identity = QFormLayout()
         identity.addRow("Your name", self.author_input)
         identity.addRow("Note", self.note_input)
-        editor_layout.addLayout(identity)
-        editor_layout.addWidget(self.review_log)
+        review_layout = QVBoxLayout(review_box)
+        review_layout.addLayout(identity)
+        review_layout.addWidget(self.review_log)
         action_row = QHBoxLayout()
-        action_row.addWidget(self.save_revision_btn)
         action_row.addStretch()
         action_row.addWidget(self.request_changes_btn)
         action_row.addWidget(self.approve_btn)
-        editor_layout.addLayout(action_row)
+        review_layout.addLayout(action_row)
+        editor_layout.addWidget(review_box)
 
         compare_page = QScrollArea()
         compare_page.setWidgetResizable(True)
@@ -364,9 +378,11 @@ class DraftComposerWidget(QWidget):
         self._refresh_scorecard()
 
     def _refresh_scorecard(self) -> None:
+        drafts = self._brand_drafts()
+        ids = {d.draft_id for d in drafts}
         schedules = self._scheduler.list_schedules() if self._scheduler is not None else []
         self.scorecard_widget.update_scorecard(
-            self._queue.list_drafts(), schedules=schedules
+            drafts, schedules=[s for s in schedules if s.draft_id in ids]
         )
 
     def selected_draft_ids(self) -> List[str]:
@@ -670,12 +686,23 @@ class DraftComposerWidget(QWidget):
         self._load_draft(self._selected_draft())
         return True
 
+    def set_brand(self, brand: Optional[BrandProfile]) -> None:
+        """Show only this brand's drafts (and drafts made before brands, under a real brand)."""
+        if brand == self._brand:
+            return
+        self._brand = brand
+        self.refresh_channel_filter()
+        self.refresh_queue_list()
+
+    def _brand_drafts(self, status: Optional[str] = None, channel: Optional[str] = None) -> List[DraftItem]:
+        return drafts_for(self._queue.list_drafts(status=status, channel=channel), self._brand)
+
     def refresh_channel_filter(self) -> None:
         current = self.channel_filter.currentData()
         self.channel_filter.blockSignals(True)
         self.channel_filter.clear()
         self.channel_filter.addItem("All channels", "")
-        for channel in sorted({d.channel for d in self._queue.list_drafts()}):
+        for channel in sorted({d.channel for d in self._brand_drafts()}):
             self.channel_filter.addItem(channel, channel)
         idx = self.channel_filter.findData(current)
         if idx >= 0:
@@ -686,7 +713,8 @@ class DraftComposerWidget(QWidget):
         """Rebuild the list, keeping the selection and any unsaved edits."""
         status = self.status_filter.currentData() or None
         channel = self.channel_filter.currentData() or None
-        drafts = self._queue.list_drafts(status=status, channel=channel)
+        drafts = self._brand_drafts(status=status, channel=channel)
+        all_drafts = self._brand_drafts()
         dirty = self.is_dirty()
         prev_selected_ids = {
             item.data(Qt.UserRole)
@@ -717,10 +745,10 @@ class DraftComposerWidget(QWidget):
             if row_item.data(Qt.UserRole) in prev_selected_ids:
                 row_item.setSelected(True)
         self.draft_list.blockSignals(False)
-        self.empty_state_panel.setVisible(len(self._queue.list_drafts()) == 0)
+        self.empty_state_panel.setVisible(not all_drafts)
         self._refresh_scorecard()
 
-        if not self._queue.list_drafts():
+        if not all_drafts:
             self.empty_state.set_text("No drafts yet", "Generate drafts from a brief, or load the sample workspace.", "inbox")
         elif not drafts:
             self.empty_state.set_text("No drafts match these filters", "Change the status or channel filter.", "search")

@@ -8,6 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "brief_id": {"type": "string", "description": "Optional id; a random one is made when missing"},
+    "brand_id": {"type": "string", "description": "Optional: the id of the brand profile this brief belongs to"},
     "product": {"type": "string", "minLength": 1, "description": "Product name; every draft must mention it (required_product)"},
     "benefit": {"type": "string", "minLength": 1, "description": "The main benefit, in one sentence"},
     "cta": {"type": "string", "minLength": 1, "description": "Call to action; every draft must contain it word for word (required_cta)"},

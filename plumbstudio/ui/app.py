@@ -133,6 +133,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     watch_system_theme(app, window.follow_system_theme)
     window.show()
     if not args.smoke_test:
+        window.show_first_run_guide()  # once ever; afterwards F1, ? or the sidebar Guide button
         window.start_update_check()  # background thread; off via Help menu or PLUMBSTUDIO_NO_UPDATE_CHECK=1
     if args.smoke_test:
         app.processEvents()

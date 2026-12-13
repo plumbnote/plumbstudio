@@ -56,6 +56,13 @@ class EditorialQueue:
             result = [d for d in result if d.channel == channel]
         return result
 
+    def remove_drafts(self, draft_ids) -> int:
+        """Delete drafts by id and save; returns how many were removed."""
+        removed = [did for did in set(draft_ids) if self.drafts.pop(did, None) is not None]
+        if removed:
+            self.save()
+        return len(removed)
+
     def get_draft(self, draft_id: str) -> Optional[DraftItem]:
         """Get a draft by ID."""
         return self.drafts.get(draft_id)

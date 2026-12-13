@@ -216,6 +216,16 @@ class LocalSchedulingAdapter:
 
         return delivered
 
+    def remove_for_drafts(self, draft_ids) -> int:
+        """Delete every schedule of these drafts and save; returns how many were removed."""
+        ids = set(draft_ids)
+        doomed = [sid for sid, record in self.schedules.items() if record.draft_id in ids]
+        for sid in doomed:
+            del self.schedules[sid]
+        if doomed:
+            self.save()
+        return len(doomed)
+
     def list_schedules(self, channel: Optional[str] = None, status: Optional[str] = None) -> List[ScheduleRecord]:
         """List schedules with optional filters."""
         result = list(self.schedules.values())

@@ -43,6 +43,45 @@ class BrandGuidelines:
 
 
 @dataclass
+class BrandProfile:
+    """A brand (organisation) in the workspace: who the copy is for, and its rules.
+
+    Briefs and drafts carry the ``brand_id`` of the brand they belong to.
+    """
+
+    brand_id: str = field(default_factory=lambda: str(uuid.uuid4())[:8])
+    name: str = ""
+    website: str = ""
+    products: List[str] = field(default_factory=list)
+    voice: str = ""
+    editorial_guidelines: str = ""
+    banned_terms: List[str] = field(default_factory=list)
+    default_channels: List[str] = field(default_factory=list)
+    channel_max_lengths: Dict[str, int] = field(default_factory=dict)
+    demo: bool = False  # the sample campaign's brand: labelled "Demo" and removable in one step
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "BrandProfile":
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} · Demo" if self.demo else self.name
+
+    def guidelines(self) -> BrandGuidelines:
+        return BrandGuidelines(
+            voice=self.voice,
+            editorial_guidelines=self.editorial_guidelines,
+            banned_terms=list(self.banned_terms),
+            channel_max_lengths=dict(self.channel_max_lengths),
+        )
+
+
+@dataclass
 class Brief:
     """Product brief containing all information needed to generate channel drafts."""
 
@@ -55,11 +94,14 @@ class Brief:
     audience_notes: str = ""
     editorial_guidelines: str = ""
     brand: Optional[BrandGuidelines] = None
+    brand_id: str = ""  # the BrandProfile this brief belongs to; "" for briefs made before brands
 
     def to_dict(self) -> Dict[str, Any]:
         result = asdict(self)
         if self.brand:
             result["brand"] = self.brand.to_dict()
+        if not self.brand_id:
+            del result["brand_id"]  # files without brands stay readable by releases before brands
         return result
 
     @classmethod
@@ -135,6 +177,7 @@ class DraftItem:
     brief_id: str = ""
     channel: str = ""
     status: str = "awaiting_review"
+    brand_id: str = ""  # copied from the brief; "" for drafts made before brands
     revisions: List[Revision] = field(default_factory=list)
     approved_revision: Optional[int] = None
     approved_by: Optional[str] = None
@@ -145,6 +188,8 @@ class DraftItem:
         result = asdict(self)
         result["revisions"] = [r.to_dict() for r in self.revisions]
         result["review_notes"] = [n.to_dict() for n in self.review_notes]
+        if not self.brand_id:
+            del result["brand_id"]  # files without brands stay readable by releases before brands
         return result
 
     @classmethod

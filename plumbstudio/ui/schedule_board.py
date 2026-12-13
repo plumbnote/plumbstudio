@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from PySide6.QtCore import QDate, QDateTime, Qt, QTimeZone, Signal
 from PySide6.QtGui import QColor, QTextCharFormat
@@ -29,7 +29,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbstudio.models import ScheduleRecord, preview_text, status_label
+from plumbstudio.brands import belongs_to, drafts_for
+from plumbstudio.models import BrandProfile, ScheduleRecord, preview_text, status_label
 from plumbstudio.queue import EditorialQueue
 from plumbstudio.scheduler import LocalSchedulingAdapter, parse_utc as _parse_utc
 from plumbstudio.ui.checklist_widget import PrePublishChecklistWidget
@@ -54,6 +55,7 @@ class ScheduleBoardWidget(QWidget):
     ) -> None:
         super().__init__(parent)
         self._queue = queue
+        self._brand: Optional[BrandProfile] = None
         self._scheduler = scheduler
         self._theme_mode = "dark"
         self._day_filter: Optional[QDate] = None
@@ -200,6 +202,21 @@ class ScheduleBoardWidget(QWidget):
         self.table.clearSelection()
         self.refresh()
 
+    def set_brand(self, brand: Optional[BrandProfile]) -> None:
+        """Show only this brand's approved drafts and schedules."""
+        if brand == self._brand:
+            return
+        self._brand = brand
+        self.table.clearSelection()
+        self.refresh()
+
+    def _visible(self, draft_id: str) -> bool:
+        draft = self._queue.get_draft(draft_id)
+        return draft is None or belongs_to(draft, self._brand)  # an orphan schedule stays visible
+
+    def _brand_schedules(self) -> List[ScheduleRecord]:
+        return [r for r in self._scheduler.list_schedules() if self._visible(r.draft_id)]
+
     def set_theme_mode(self, mode: str) -> None:
         self._theme_mode = mode
         self.refresh()
@@ -226,7 +243,7 @@ class ScheduleBoardWidget(QWidget):
         current = self.draft_selector.currentData()
         self.draft_selector.blockSignals(True)
         self.draft_selector.clear()
-        for draft in self._queue.list_drafts(status="approved"):
+        for draft in drafts_for(self._queue.list_drafts(status="approved"), self._brand):
             rev = draft.latest_revision
             preview = preview_text(rev.subject or rev.body, 50) if rev else ""
             self.draft_selector.addItem(
@@ -249,7 +266,7 @@ class ScheduleBoardWidget(QWidget):
         self.calendar.setDateTextFormat(QDate(), QTextCharFormat())
         colors = status_pill_colors(self._theme_mode)  # type: ignore[arg-type]
         counts: dict = {}
-        for record in self._scheduler.list_schedules():
+        for record in self._brand_schedules():
             day = self._record_date(record)
             if day is not None:
                 key = (day.year(), day.month(), day.day())
@@ -264,7 +281,7 @@ class ScheduleBoardWidget(QWidget):
     def _populate_table(self) -> None:
         selected = self._selected_schedule_id()
         records = sorted(
-            self._scheduler.list_schedules(), key=lambda r: r.scheduled_for
+            self._brand_schedules(), key=lambda r: r.scheduled_for
         )
         if self._day_filter is not None:
             records = [r for r in records if self._record_date(r) == self._day_filter]

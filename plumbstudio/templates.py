@@ -105,6 +105,7 @@ def populate_sample_workspace(
     queue: EditorialQueue,
     scheduler: Optional[LocalSchedulingAdapter] = None,
     template_id: str = "field-notes-demo",
+    brand_id: str = "",
 ) -> Tuple[Brief, int, int]:
     """Seed a workspace with a starter brief, generated drafts, one approval, and optional schedule.
 
@@ -113,6 +114,7 @@ def populate_sample_workspace(
     tpl = get_starter_template(template_id) or list_starter_templates()[0]
     brief_data = deepcopy(tpl["brief"])
     brief = Brief.from_dict(brief_data)
+    brief.brand_id = brand_id
     drafts = generate_drafts(brief, channels=["Email", "Social", "LinkedIn"])
     queue.enqueue(drafts)
 
