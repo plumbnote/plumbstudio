@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - The desktop app uses the shared Plumbnote design system (`plumbnote-common[qt]>=0.2.0`, a new dependency of the `gui` extra): bundled Inter and JetBrains Mono, Lucide icons, the shared spacing, type scale, buttons, badges, empty states, banners and spinner, and an accent taken from the app's lilac tile. See `docs/UI_AUDIT.md`.
+- The shared Plumbnote home, `settings.json` and AI-key lookup now come from `plumbnote-common` (`>=0.2.1,<0.3`, now a core dependency), not from copies inside PlumbStudio. Storage is unchanged: keyring service `plumbnote`, account `<id>`, DPAPI fallback `secrets/<id>.bin`. Keys saved by PlumbCenter before 1.2.0 (keyring account `provider.<id>`) are read too.
 - Narrow windows (900x600) no longer scroll sideways: side-by-side groups stack below a page width of about 820 px.
 - Faster startup: one bundled font family instead of a system fallback list, and the theme is applied before the window is built. See `docs/PERFORMANCE_AUDIT.md`.
 - Button labels are in sentence case.

@@ -10,7 +10,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,12 +17,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from plumbnote_common import secrets as shared_secrets
+from plumbnote_common.paths import plumbnote_home, providers_path
+from plumbnote_common.redact import redact
+
 from .generator import channel_max_length
 
 # Virtual combo value used by the desktop UI for "whatever PlumbCenter saved".
 PLUMBCENTER = "plumbcenter"
 APP_ID = "plumbstudio"
-KEYRING_SERVICE = "plumbnote"
+KEYRING_SERVICE = shared_secrets.SERVICE
 
 SUPPORTED_TYPES = (
     "openai",
@@ -175,10 +178,7 @@ ProviderConfig = Provider
 
 def default_providers_path() -> Path:
     """Return ~/.plumbnote/providers.json, or $PLUMBNOTE_HOME/providers.json."""
-    home = os.environ.get("PLUMBNOTE_HOME")
-    if home:
-        return Path(home).expanduser() / "providers.json"
-    return Path.home() / ".plumbnote" / "providers.json"
+    return providers_path()
 
 
 def load_providers(path: Optional[str] = None) -> Dict[str, Any]:
@@ -569,7 +569,10 @@ def _find_api_key(provider: Provider, config_path: Path) -> Tuple[Optional[str],
         if key:
             return key, "Windows DPAPI"
     if provider.secret != "env":
-        key = _keyring_get(KEYRING_SERVICE, provider.id)
+        # Contract account "<id>" first, then PlumbCenter's pre-1.2.0 "provider.<id>".
+        key = _keyring_get(KEYRING_SERVICE, shared_secrets.account_name(provider.id)) or _keyring_get(
+            KEYRING_SERVICE, shared_secrets.legacy_account_name(provider.id)
+        )
         if key:
             return key, "OS keyring"
         # PlumbCenter may record "keyring" but fall back to a DPAPI file when no keyring works.
@@ -598,28 +601,21 @@ def _dpapi_key(provider: Provider, config_path: Path) -> Optional[str]:
     return None
 
 
-def _secret_filename(provider_id: str) -> Optional[str]:
-    """PlumbCenter's file name for a secret (same rule as its ``_safe_filename``).
-
-    Characters outside ``[A-Za-z0-9._-]`` become ``_``, so an id can never walk out
-    of the secrets folder; None when nothing usable is left.
-    """
-    slug = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in provider_id).strip("._")
-    return slug or None
-
-
 def _read_dpapi_file(provider_id: str, config_path: Path) -> Optional[bytes]:
-    name = _secret_filename(provider_id)
+    """The first DPAPI blob for ``provider_id`` next to providers.json, then in PLUMBNOTE_HOME.
+
+    File names follow plumbnote-common (``secrets/<id>.bin``, then the legacy names), plus
+    this app's old ``<id>.dpapi`` beside providers.json. An id can never walk out of the folder.
+    """
+    name = shared_secrets.safe_filename(provider_id)
     if name is None:
         return None
-    roots = [config_path.parent]
-    home = os.environ.get("PLUMBNOTE_HOME")
-    roots.append(Path(home).expanduser() if home else Path.home() / ".plumbnote")
-    # Contract name first (secrets/<id>.bin, what PlumbCenter writes today), then the
-    # legacy names, so a leftover .dpapi never serves a key that has since been replaced.
-    candidates = [root / "secrets" / f"{name}.bin" for root in roots]
+    roots = [config_path.parent, plumbnote_home()]
+    # Contract name first (secrets/<id>.bin, what PlumbCenter writes today) in every root,
+    # then the legacy names, so a leftover .dpapi never serves a key that has since been replaced.
+    candidates = [shared_secrets.secret_file(provider_id, root) for root in roots]
     for root in roots:
-        candidates += [root / "secrets" / f"{name}.dpapi", root / f"{name}.dpapi"]
+        candidates += shared_secrets.legacy_secret_files(provider_id, root) + [root / f"{name}.dpapi"]
     seen = set()
     for candidate in candidates:
         marker = str(candidate)
@@ -636,56 +632,11 @@ def _read_dpapi_file(provider_id: str, config_path: Path) -> Optional[bytes]:
 
 def _unprotect_dpapi(blob: bytes) -> Optional[str]:
     """Decrypt a Windows DPAPI blob. Returns None off Windows or on failure."""
-    if not blob or sys.platform != "win32":
-        return None
-    return _crypt_unprotect(blob)
-
-
-def _crypt_unprotect(blob: bytes) -> Optional[str]:
-    import ctypes
-    from ctypes import wintypes
-
-    class DATA_BLOB(ctypes.Structure):
-        _fields_ = [
-            ("cbData", wintypes.DWORD),
-            ("pbData", ctypes.POINTER(ctypes.c_char)),
-        ]
-
-    buffer = ctypes.create_string_buffer(blob)
-    in_blob = DATA_BLOB(len(blob), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char)))
-    out_blob = DATA_BLOB()
-    if not ctypes.windll.crypt32.CryptUnprotectData(
-        ctypes.byref(in_blob),
-        None,
-        None,
-        None,
-        None,
-        0,
-        ctypes.byref(out_blob),
-    ):
-        return None
-    try:
-        raw = ctypes.string_at(out_blob.pbData, out_blob.cbData)
-    finally:
-        ctypes.windll.kernel32.LocalFree(out_blob.pbData)
-    return raw.decode("utf-8")
+    return shared_secrets.decode_secret(shared_secrets.dpapi_unprotect(blob))
 
 
 def _keyring_get(service: str, username: str) -> Optional[str]:
-    try:
-        import keyring
-    except ImportError:
-        return None
-    getter = getattr(keyring, "get_password", None)
-    if not callable(getter):
-        return None
-    try:
-        value = getter(service, username)
-    except Exception:
-        return None
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return None
+    return shared_secrets.keyring_get(username, service)
 
 
 def _env_names(provider: Provider) -> List[str]:
@@ -927,9 +878,7 @@ def _url_is_allowed(url: str) -> bool:
 
 
 def _redact(text: str, secret: Optional[str]) -> str:
-    if not text or not secret:
-        return text
-    return text.replace(secret, "[redacted]")
+    return redact(text, secret, mask="[redacted]")
 
 
 def _is_secret_key(key: str) -> bool:

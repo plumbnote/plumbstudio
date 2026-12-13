@@ -24,6 +24,10 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 keywords = ["marketing", "content-operations", "editorial-workflow", "approval-workflow", "qt6", "pyside6"]
+dependencies = [
+    # Shared PLUMBNOTE_HOME / providers.json / settings.json / key-storage contract.
+    "plumbnote-common>=0.2.1,<0.3",
+]
 
 [project.urls]
 Homepage = "https://github.com/plumbnote/plumbstudio"
@@ -35,7 +39,7 @@ Releases = "https://github.com/plumbnote/plumbstudio/releases"
 gui = [
     "PySide6-Essentials>=6.6",
     "keyring>=24.0",
-    "plumbnote-common[qt]>=0.2.0",  # Plumbnote design system: tokens, stylesheet, fonts, icons
+    "plumbnote-common[qt]>=0.2.1,<0.3",  # Plumbnote design system: tokens, stylesheet, fonts, icons
 ]
 dev = [
     "pytest>=7",
