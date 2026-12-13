@@ -10,7 +10,7 @@
 
 **[Docs website](https://plumbnote.github.io/plumbstudio/)** · [Quickstart](docs/QUICKSTART.md) · [Connect your agent](docs/CONNECT_YOUR_AGENT.md) · [Claude Code plugin](#claude-code-plugin) · [GitHub Action](#github-action) · [Examples](examples/) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Blog](docs/blog/)
 
-[![Version 1.3.0](https://img.shields.io/badge/version-1.3.0-6366F1?style=flat-square)](CHANGELOG.md)
+[![Version 1.3.1](https://img.shields.io/badge/version-1.3.1-6366F1?style=flat-square)](CHANGELOG.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-22C55E?style=flat-square)](LICENSE)
 ![Windows · macOS · Linux](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-D5A8F4?style=flat-square)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square)
@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.
 pipx install "plumbstudio[gui] @ git+https://github.com/plumbnote/plumbstudio"
 ```
 
-The two one-line installers install the release **v1.3.0** and refuse a download whose SHA-256 does not match the release's `SHA256SUMS.txt`. The `pipx` line builds the latest code on `main` instead (no release checksum). See [more install options](#more-install-options).
+The two one-line installers install the release **v1.3.1** and refuse a download whose SHA-256 does not match the release's `SHA256SUMS.txt`. The `pipx` line builds the latest code on `main` instead (no release checksum). See [more install options](#more-install-options).
 
 ## First run
 
@@ -143,7 +143,7 @@ $env:PLUMBSTUDIO_UNINSTALL = "1"; irm https://raw.githubusercontent.com/plumbnot
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | sh -s -- --uninstall
 
 # a specific version
-curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | PLUMBSTUDIO_VERSION=1.3.0 sh
+curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbstudio/main/install.sh | PLUMBSTUDIO_VERSION=1.3.1 sh
 ```
 
 Uninstalling leaves your workspaces and `~/.plumbnote` settings in place.
@@ -221,7 +221,7 @@ permissions:
   pull-requests: write          # for the comment
 steps:
   - uses: actions/checkout@v4
-  - uses: plumbnote/plumbstudio@v1.3.0   # or a commit SHA; the Action is new in 1.3.0
+  - uses: plumbnote/plumbstudio@v1.3.1   # or a commit SHA; the Action is new in 1.3.0
     with:
       brief: briefs/launch.json
 ```
